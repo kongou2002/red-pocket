@@ -3,7 +3,9 @@
 Three emulators side by side (Lan, Bao, Chi), each with the MWA Fake Wallet. The release APK is installed with
 `npm run sim-phones -- <lan> <bao> <chi>`. Run `npm run api` and `npm run meshsim` on the host. Keep the meshsim
 status page (`http://localhost:8791/`) open in a corner.
-All numbers on screen come from live CoinGecko responses and real devnet transactions.
+All numbers on screen come from live CoinGecko responses and real devnet transactions. The release APK defaults to
+the hosted API at `https://api.channguyen.io.vn/redpocket`. The sim-phones script points the phones at the local
+Go API instead.
 
 Before filming: connect all three wallets. Lan prepares the offline kit while online (beat 2 can be filmed live or
 recorded earlier). Bao switches on **Ready to receive**.

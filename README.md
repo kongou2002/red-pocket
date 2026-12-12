@@ -9,7 +9,7 @@ Seeker Mobile Apps track · native Android (Expo / React Native, TypeScript) · 
 > valued it**. The first phone with internet settles it on Solana. A receipt with the value at tap and the value at
 > settlement travels back along the same route.
 
-- **APK:** `artifacts/red-pocket.apk` (signed release, arm64-v8a, devnet). It is attached to the GitHub release.
+- **APK:** `artifacts/red-pocket.apk` (signed release, arm64-v8a, devnet), sha256 `03ac84a652c8b08d127057f167ac44b096a1954e251772dcb80547d61fd87aaa`. It is attached to the GitHub release.
 - **Demo script:** [docs/demo.md](docs/demo.md) · **Submission notes:** [docs/SUBMISSION.md](docs/SUBMISSION.md)
 - **Evidence:** [docs/evidence/](docs/evidence/) (devnet signatures, the three-emulator run, the e2e log)
 
@@ -165,7 +165,7 @@ set them up before going offline.
 
 **API endpoints** (Go, `backend/cmd/redpocket-api`): `GET /api/health`, `GET /api/passport`,
 `POST /api/setup {wallet, nonces}`, `GET /api/tokens`. Release builds point at
-`https://api.channguyen.io/redpocket`. Override with `EXPO_PUBLIC_API_URL` at build time, in Settings, or with
+`https://api.channguyen.io.vn/redpocket`. Override with `EXPO_PUBLIC_API_URL` at build time, in Settings, or with
 `redpocket://config?proxy=http://localhost:8790`. Deployment templates are in `deploy/` (systemd unit, env file,
 Caddyfile snippet). `make -C backend build-linux` builds static linux/amd64 binaries.
 
@@ -201,6 +201,6 @@ wallet template (`npx solana-mobile create`). The template's demo screens were r
   Seeker. `P2P_CLUSTER` connects everyone in range, so a strict line topology can only be shown with the simulated
   radio.
 - Devnet only, with test assets: devnet SOL and test USDC, priced from their mainnet counterparts.
-- The hosted API at `api.channguyen.io/redpocket` is configured as the release default. For a local run, point the
+- The hosted API at `api.channguyen.io.vn/redpocket` is configured as the release default. For a local run, point the
   app at your own API (`npm run sim-phones` does this).
 - One setup per wallet every 2 minutes. Each envelope uses one durable nonce (3 per kit, top up when online).

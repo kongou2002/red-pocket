@@ -21,7 +21,7 @@ export type { Hop, Packet }
  * hosted instance. Override at build time with EXPO_PUBLIC_API_URL, at run time in Settings, or with
  * redpocket://config?proxy=http://localhost:8790 for the emulator demo.
  */
-export const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://api.channguyen.io/redpocket').replace(/\/$/, '')
+export const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://api.channguyen.io.vn/redpocket').replace(/\/$/, '')
 export type Receipt = {
   id: string
   signature: string

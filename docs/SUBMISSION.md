@@ -56,6 +56,11 @@ the value at settlement. "Data by CoinGecko API" is shown on every screen with d
 - Venue-sponsored nonce accounts: the wallet is the nonce authority, and the venue pays the rent.
 - Devnet settlement by any online phone, then route-back receipts.
 
+## Hosted API and APK
+
+Release builds call the Red Pocket API at `https://api.channguyen.io.vn/redpocket` (Go, behind Caddy). Override it in
+Settings or with `redpocket://config?proxy=…`. APK: `artifacts/red-pocket.apk`, sha256 `03ac84a652c8b08d127057f167ac44b096a1954e251772dcb80547d61fd87aaa`.
+
 ## Stack
 
 TypeScript app (Expo SDK 58, React Native, from the official Solana Mobile template). Go backend:
