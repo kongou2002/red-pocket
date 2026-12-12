@@ -57,7 +57,15 @@
     "lint": "expo lint --fix",
     "lint:check": "expo lint",
     "start": "expo start",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test": "npm run test:ts && npm run test:go",
+    "test:ts": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && node --import tsx --test test/*.test.ts",
+    "test:go": "make -C backend test",
+    "api": "make -C backend run-api",
+    "meshsim": "make -C backend run-meshsim",
+    "e2e": "node --import tsx scripts/e2e-devnet.ts",
+    "apk": "./scripts/build-android.sh",
+    "sim-phones": "./scripts/sim-phones.sh"
   },
   "main": "./index.js",
   "version": "1.0.0",
@@ -108,15 +116,16 @@
     "react-native-web": "~0.21.4",
     "react-native-webview": "14.0.1",
     "react-native-worklets": "0.13.0",
-    "react-qr-code": "2.0.18",
-    "ws": "^8.23.2"
+    "react-qr-code": "2.0.18"
   },
   "devDependencies": {
     "@types/color": "^4.2.1",
+    "@types/node": "^22.20.8",
     "@types/react": "~19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
     "prettier": "^3.9.6",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3"
   },
   "private": true

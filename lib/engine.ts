@@ -13,18 +13,15 @@ export const RPC_URL = 'https://api.devnet.solana.com'
 export const connection = new Connection(RPC_URL, 'confirmed')
 
 export type Signed = { body: string; sig: string; signer: string; minis?: Record<string, Signed> }
-export type Hop = { peer: string; name: string; online: boolean; at: number }
-export type Packet = {
-  v: 1
-  id: string
-  signedTx: string
-  priceSnapshot: Signed
-  hopPath: Hop[]
-  ttl: number
-  createdAt: number
-  latestQuote?: Signed
-  meta: { from?: { name?: string; wallet?: string }; to?: { name?: string; wallet?: string }; symbol?: string }
-}
+import type { Hop, Packet } from '@/shared/gift'
+export type { Hop, Packet }
+
+/**
+ * Red Pocket API (Go backend: signed CoinGecko passports + setup sponsorship). Release builds default to the
+ * hosted instance. Override at build time with EXPO_PUBLIC_API_URL, at run time in Settings, or with
+ * redpocket://config?proxy=http://localhost:8790 for the emulator demo.
+ */
+export const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://api.channguyen.io/redpocket').replace(/\/$/, '')
 export type Receipt = {
   id: string
   signature: string
@@ -79,7 +76,7 @@ export type State = {
 
 const DEFAULTS: State = {
   me: { id: '', name: '' },
-  settings: { proxyUrl: 'http://localhost:8790', simUrl: 'ws://localhost:8791', transport: 'sim' },
+  settings: { proxyUrl: DEFAULT_API_URL, simUrl: 'ws://localhost:8791', transport: 'sim' },
   online: false,
   onlineCheckedAt: 0,
   transportStatus: 'off',
@@ -356,7 +353,7 @@ export function handOver(
     from: { name: state.me.name, wallet: state.wallet ?? undefined },
     to: { name: target.name, wallet: target.wallet },
     symbol: built.token.symbol,
-  }) as Packet
+  })
   packet.hopPath = [{ peer: state.me.id, name: state.me.name, online: state.online, at: now() }]
   set((s) => ({
     nonces: s.nonces.map((n) => (n.account === built.nonce.account ? { ...n, state: 'used', giftId: packet.id } : n)),

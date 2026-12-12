@@ -38,9 +38,9 @@ export default function SettingsScreen() {
         <Btn title="Save hub URL" kind="ghost" onPress={() => updateSettings({ simUrl: sim.trim() })} />
       </Card>
       <Card>
-        <H>Price proxy</H>
+        <H>Red Pocket API</H>
         <T small muted>
-          CoinGecko is called only by this proxy (the API key stays on the server). Snapshots are verified against the pinned key{' '}
+          CoinGecko is called only by the Red Pocket API, a Go service that keeps the API key on the server. Snapshots are verified against the pinned key{' '}
           {short(PASSPORT_PUBKEY, 6)}.
         </T>
         <TextInput value={proxy} onChangeText={setProxy} autoCapitalize="none" style={input} />

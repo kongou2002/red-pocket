@@ -1,13 +1,29 @@
-# Lì Xì Drop recording plan
+# Red Pocket demo script (2:10, Android emulators)
 
-Run the local proxy, fund a fresh envelope using the README, and enable ADB reverse. Install the release APK and Solana Mobile Fake Wallet on the emulator. Select a persistent test account in Fake Wallet before filming. Use a funded envelope whose preferred allocation quotes below its floor so the fallback appears naturally.
+Three emulators side by side (Lan, Bao, Chi), each with the MWA Fake Wallet. The release APK is installed with
+`npm run sim-phones -- <lan> <bao> <chi>`. Run `npm run api` and `npm run meshsim` on the host. Keep the meshsim
+status page (`http://localhost:8791/`) open in a corner.
+All numbers on screen come from live CoinGecko responses and real devnet transactions.
 
-| Time | On-screen action | Caption |
-| --- | --- | --- |
-| 0:00–0:15 | Fund an envelope from the venue terminal. Show the funding signature and QR. | A Tết gift with a minimum quoted value. |
-| 0:15–0:33 | Open Scan QR and show the camera. Scan the venue QR on a phone or open the identical deep link through ADB on the emulator. | Scan the venue’s envelope. |
-| 0:33–0:48 | Shake the device or inject accelerometer movement on the emulator. Show the opening animation. | Shake to reveal your gift. |
-| 0:48–1:07 | Pause on the VND estimate, the paired-side depth, and the fallback reason. | Live CoinGecko data selects the gift. |
-| 1:07–1:28 | Connect Fake Wallet on devnet, then request the claim permit. | Connect your Solana wallet. |
-| 1:28–1:48 | Approve the signing request. Return to the confirmed receipt. | Sign once to receive the fallback. |
-| 1:48–2:05 | Open the transaction in Solana Explorer on devnet. Reopen the same link to show the claimed state. | One envelope, one confirmed claim. |
+Before filming: connect all three wallets. Lan prepares the offline kit while online (beat 2 can be filmed live or
+recorded earlier). Bao switches on **Ready to receive**.
+
+| # | Time | On-screen action | Caption (12 words max) |
+|---|---|---|---|
+| 1 | 0:00–0:12 | Three phones on screen. The Mesh tab shows the **SIMULATED radio** card and the Lan–Bao–Chi topology. | Three phones. One radio link is simulated. Everything else is real. |
+| 2 | 0:12–0:30 | Lan taps **Prepare offline kit**. Fake Wallet asks to sign, tap Authorize. The card turns to "3 ready / 3". | Online once: three durable nonces, signed through Mobile Wallet Adapter. |
+| 3 | 0:30–0:42 | Run `adb -s emulator-5554 shell cmd connectivity airplane-mode enable`. The airplane icon appears and the pill turns to **Offline**. | Now Lan is offline. Airplane mode, no internet. |
+| 4 | 0:42–1:00 | Lan picks **$10**, SOL. Scroll the checks: passport age, exit depth "$2.3M USDC in SOL / USDC", sell impact. Pause on "Data by CoinGecko API". | CoinGecko prices the gift and checks it can really be sold. |
+| 5 | 1:00–1:15 | Under **Drop nearby**, tap **Drop** next to Bao. Fake Wallet: sign. The envelope screen shows "worth $10.00 at the tap" and the memo `usd=10.00 rate=…`. | Signed at the tap. The price is sealed inside the transaction. |
+| 6 | 1:15–1:35 | The hub log shows `Lan -> Bao: packet`, then `Bao -> Chi: packet`. Chi's Mesh tab shows "Settled … slot …". | It hops phone to phone until one finds the internet. |
+| 7 | 1:35–1:50 | The hub log shows `Chi -> Bao: receipt`, `Bao -> Lan: receipt`. Lan, still in airplane mode, logs "Receipt: your gift to Bao landed (via Chi)". | The receipt walks back the same route to the offline giver. |
+| 8 | 1:50–2:02 | Bao opens the envelope and shakes (`adb emu sensor set acceleration 25:25:9.8`, twice). The 福 envelope opens to the verified checklist. | Shake to open. Verified offline: signature, snapshot, memo, nonce. |
+| 9 | 2:02–2:10 | Scroll to **Delivery**: Lan → Bao → Chi → Solana, value at tap $10.00 vs at settlement. Tap the Explorer link. | Value at tap, value at settlement. Settled on Solana devnet. |
+
+Fallbacks: if the shake doesn't register, tap "Can't shake? Tap to open". If a phone shows "no hub", force-stop and
+reopen the app (the hub reconnects every 3 s).
+
+**Optional real-radio take (Nearby Connections).** Switch every phone to **Nearby** in Settings and remove all
+`adb reverse` rules. Run `adb shell svc bluetooth enable` on Lan after airplane mode. Then repeat beats 4–9: the
+status pill reads `Nearby · linked`, and the hub log is replaced by each phone's Mesh log ("Relayed … to Chi",
+"Settled … slot …"). Caption for this take: "Same envelope, real Bluetooth via Nearby Connections, no computer in between."

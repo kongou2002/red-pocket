@@ -1,0 +1,8 @@
+# Add inside the existing api.channguyen.io site block. Caddy terminates TLS; the API listens on loopback.
+# handle_path strips /redpocket before proxying; the API also accepts the prefixed path (PATH_PREFIX), so
+# either `handle` or `handle_path` works.
+api.channguyen.io {
+	handle_path /redpocket/* {
+		reverse_proxy 127.0.0.1:8790
+	}
+}

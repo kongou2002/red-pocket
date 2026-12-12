@@ -17,7 +17,7 @@ export interface Transport {
 }
 
 /**
- * SIMULATED radio: a WebSocket to the host hub (server/mesh-sim.mjs), reached through `adb reverse`.
+ * SIMULATED radio: a WebSocket to the host hub (backend/cmd/meshsim), reached through `adb reverse`.
  * The hub only forwards frames between phones declared as neighbours. It is not Bluetooth.
  */
 export class SimTransport implements Transport {

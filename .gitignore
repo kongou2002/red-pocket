@@ -48,3 +48,7 @@ app-example
 artifacts/
 vendor/
 server/data/
+
+# native module build output
+modules/*/android/build/
+modules/*/android/.cxx/

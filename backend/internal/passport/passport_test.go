@@ -39,6 +39,8 @@ func loadGolden(t *testing.T) (golden, *Issuer) {
 }
 
 // Parity: the Go signer reproduces the original JS signer byte for byte on recorded CoinGecko responses.
+// testdata/ was captured from the JS signer (server/passport.mjs, scripts/golden-capture.mjs at commit 086a665)
+// with fetchedAt=1797105600 and the public test seed 0x01..0x20; the JS backend was then removed.
 func TestGoldenParityWithJS(t *testing.T) {
 	g, is := loadGolden(t)
 	s, err := is.Build(context.Background(), g.FetchedAt)

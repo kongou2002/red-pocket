@@ -47,3 +47,30 @@ Go API request log: health, passport, `POST /api/setup 200 1460ms`, then passpor
 - Hop labels record each phone's connectivity when the packet arrived. Chi shows "offline" because it received
   the packet one second before its 5 s connectivity check flipped to online. It then settled.
 - Emulators only. Not tested on physical devices or a Seeker.
+
+---
+
+# Run 2: real Nearby Connections, no hub (2026-12-13, devnet)
+
+Same three emulators and the same release APK, switched to **Nearby** in Settings (`redpocket://config?transport=nearby`).
+**All `adb reverse` rules were removed**, so the simulated hub and the local API were unreachable. Lan was in
+airplane mode with Bluetooth turned back on (`svc bluetooth enable`). Bao had no network route. Chi was online.
+
+The Android emulator's virtual Bluetooth (netsim) links emulators on the same host. Google Play services Nearby
+Connections (strategy `P2P_CLUSTER`) discovered the peers and connected them; logcat shows frames on channel
+`ENCRYPTED_BLUETOOTH`. This is the real Nearby stack over an emulated Bluetooth radio. It is not yet a test on
+physical phones.
+
+1. Each phone granted the runtime prompt *"Allow Red Pocket to find, connect to, and determine the relative position
+   of nearby devices?"*. The status pill read `Nearby · linked · N near`.
+2. Lan (offline, Bluetooth only) dropped **$5 in test USDC** to Bao, signed via MWA. The packet went over Nearby.
+3. Bao: *"A red envelope for you from Lan!"*, then *"Relayed 3vd1fS… to Chi"* over Nearby.
+4. Chi (online) settled on devnet and attached a fresher CoinGecko quote it was carrying:
+   - Gift: `3vd1fSgL63Bk1qH6E63y8hT8egZ159dvFUYYM6kBjdwfXEwp5kxaDCEQVq7y439TeWhMe8Ucu9CAnt3FaPGQA3eY` (slot 532383376)
+   - Memo: `redpocket:v1 usd=5.00 rate=0.999859 snap=77c8a154aa4d0683ec41151c4cf13e44 msg=Happy Lunar New Year!`
+5. Route on Chi: Lan (offline) → Bao (offline) → Chi (online) → Solana, receipt back via Bao → Lan.
+   Screenshot: `docs/screenshots/06-nearby-relay-settled.png`.
+
+The durable nonce account `J7VeEp…` was reused by design. Lan was briefly online between the two runs, saw that
+the nonce had advanced on chain after gift 1 landed, and marked that slot ready with the new value (`lib/engine.ts`,
+refresh). A used slot is never reused before the chain shows the advance.

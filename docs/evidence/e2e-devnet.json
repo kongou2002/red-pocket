@@ -1,67 +1,68 @@
 {
-  "startedAt": "2026-12-12T19:50:39.269Z",
+  "startedAt": "2026-12-12T20:20:33.747Z",
+  "backend": "Go (backend/cmd/redpocket-api)",
   "proxy": "http://localhost:8790",
   "steps": [
     {
       "name": "wallets",
-      "giver": "3YjMhrcGB3YeyEEYGcspFoRCRW8AGJECDcEDynTEGmLv",
-      "receiver": "7zo62STpiGVhdxxo3MSDtxTypJVPocgEkukz7YtQPTrZ"
+      "giver": "5s1h36tpzzfYwN7u1MW43xGmAK7AZJ6adyerGH7k9Q1R",
+      "receiver": "6V53eGzxj4qQ1Q3jeHQmU39fT4Xi1PSPpkJ3s5ZWoMax"
     },
     {
       "name": "setup",
       "nonceAccounts": [
-        "APxvaouT3JvVYajTTNLyVJEAL492Mg3bSVZkaArA9zNu",
-        "E4UypxULs9bFRqjyxd8AoppWnkKY2EVP3XwMxNfHPcRf"
+        "DwCWuEDjfQQc6hGRLwvtYZdQ6EB461Eguzez4c9u4BLJ",
+        "Gcy4RRCHGjzaKZDxVdeEjopeH1ZPNSQ9odYc6UuyXCMg"
       ],
-      "nonceSignature": "5ZF2oHZCZ2MJZt3jmwCBDDDh1ARRuB372zphcjv1fD48kB4mXrNn51mqRSHpruzSARnZ5dRv31MA2ccZzfyV1FiD",
-      "setupSignature": "3UGj8VqXVbwxSJYV6M9LwB93nRW7jjRvDrJSVkK6CM3vSLwT3XbwaziGDmGj4n9G5TWonzej54urb1SUUez55vnZ",
+      "nonceSignature": "3DG4Jt3KVQkzAnAuFuf8Aj4383PTqWbpPJVPR8nR6SodrxAj77T7njJisHDmNa8BspMbujRMwWURTZzUHknxGuJx",
+      "setupSignature": "i8p8dT18JtCtWs1uZpJ1wsN8PrxzG37bxZGXfi72JdSicSzM9Bwuyu9NdWX5yeFZE1wapqKWzpWB6Y7fzY4rVRi",
       "solGrant": 0.4
     },
     {
       "name": "offline kit",
-      "passportFetchedAt": 1797105035,
+      "passportFetchedAt": 1797106800,
       "nonceValues": [
-        "EbD1w11S4mgHhj9RArGrjAepnmdneDLT8GWzsydFE9Ln",
-        "EbD1w11S4mgHhj9RArGrjAepnmdneDLT8GWzsydFE9Ln"
+        "5iAEpYJxDqgYLBFzZSHcN2Xri3niRWgYTiBrSyy1hbfN",
+        "5iAEpYJxDqgYLBFzZSHcN2Xri3niRWgYTiBrSyy1hbfN"
       ]
     },
     {
       "name": "policy SOL $5",
       "ok": true,
-      "amount": 0.08688097306689835,
-      "capUsd": 46638,
+      "amount": 0.08692628650904033,
+      "capUsd": 46483,
       "checks": [
-        "PASS Price passport is recent: 7s old (max 6.0 h)",
-        "PASS Exit side has enough depth: $2,331,901 of USDC in SOL / USDC (min $5,000)"
+        "PASS Price passport is recent: 37s old (max 6.0 h)",
+        "PASS Exit side has enough depth: $2,324,157 of USDC in SOL / USDC (min $5,000)"
       ]
     },
     {
       "name": "signed offline SOL",
-      "id": "2eq4K3fH9QZuWTe8toineDksNCU4GL2sdJvFVHT1HDxkikZyzksGpAbucUsAfBu6qrV1NqNby66NmvXFXLi1Vbx4",
-      "memo": "redpocket:v1 usd=5.00 rate=57.55 snap=0bba74f441e83e659f511d3cfa80bc0e msg=Happy Lunar New Year",
-      "packetBytes": 1935
+      "id": "5MBP4NkVYSoJaTSXwTucyVEEb9vrzXg3g4eR6ZXcstWiGz8XppFSH9P74Mh5JTSHCRUqYHgv6jjzcgx6sAyn7kJb",
+      "memo": "redpocket:v1 usd=5.00 rate=57.52 snap=fc4304a4e5b7b3b4d265c86980107a13 msg=Happy Lunar New Year",
+      "packetBytes": 1994
     },
     {
       "name": "policy USDC $10",
       "ok": true,
-      "amount": 10.001010102020304,
-      "capUsd": 122480,
+      "amount": 10.001380190466284,
+      "capUsd": 122061,
       "checks": [
-        "PASS Price passport is recent: 7s old (max 6.0 h)",
-        "PASS Exit side has enough depth: $11,895,014 of SOL in SOL / USDC (min $5,000)"
+        "PASS Price passport is recent: 37s old (max 6.0 h)",
+        "PASS Exit side has enough depth: $11,907,226 of SOL in SOL / USDC (min $5,000)"
       ]
     },
     {
       "name": "signed offline USDC",
-      "id": "5BGdz5yPKiT5ZtL6pbLMSDhrotP4SJFj5mn6VhWxZM4rQc2ZJrHQSD2YqZ7Nsv7GbS72LtTubxLLJ45LKUEEKPQv",
-      "memo": "redpocket:v1 usd=10.00 rate=0.999899 snap=06fbb8fc37936670215986af0582fef6 msg=Good fortune",
-      "packetBytes": 2207
+      "id": "2sGDNTZeMd2uY8WLyPbiX3fouVKhzpdPWL2T9c1GKHxyyHwmLj8uQRgEaqt2Z3qhDQALLwX2UkioMtPh7ubx6GR6",
+      "memo": "redpocket:v1 usd=10.00 rate=0.999862 snap=8ab8e3ab04c3a5018acc87d9832cbb14 msg=Good fortune",
+      "packetBytes": 2266
     },
     {
       "name": "hop Bao verifies SOL packet",
       "ok": true,
       "paysBao": true,
-      "valueUsd": 4.99999999615
+      "valueUsd": 4.99999997072
     },
     {
       "name": "forged snapshot dropped",
@@ -80,40 +81,40 @@
     },
     {
       "name": "receipt SOL",
-      "signature": "2eq4K3fH9QZuWTe8toineDksNCU4GL2sdJvFVHT1HDxkikZyzksGpAbucUsAfBu6qrV1NqNby66NmvXFXLi1Vbx4",
-      "slot": 532373507,
+      "signature": "5MBP4NkVYSoJaTSXwTucyVEEb9vrzXg3g4eR6ZXcstWiGz8XppFSH9P74Mh5JTSHCRUqYHgv6jjzcgx6sAyn7kJb",
+      "slot": 532380983,
       "status": "confirmed",
       "submittedBy": "Chi",
       "route": "Lan -> Bao -> Chi -> Solana",
       "routeBack": "Chi -> Bao -> Lan",
       "valueAtTap": {
         "usd": 5,
-        "rate": "57.55",
-        "snapshotAt": 1797105035
+        "rate": "57.52",
+        "snapshotAt": 1797106800
       },
       "valueAtSettlement": {
-        "usd": 5,
-        "rate": 57.55,
-        "snapshotAt": 1797105104
+        "usd": 5.0009,
+        "rate": 57.53,
+        "snapshotAt": 1797106860
       }
     },
     {
       "name": "receipt USDC",
-      "signature": "5BGdz5yPKiT5ZtL6pbLMSDhrotP4SJFj5mn6VhWxZM4rQc2ZJrHQSD2YqZ7Nsv7GbS72LtTubxLLJ45LKUEEKPQv",
-      "slot": 532373515,
+      "signature": "2sGDNTZeMd2uY8WLyPbiX3fouVKhzpdPWL2T9c1GKHxyyHwmLj8uQRgEaqt2Z3qhDQALLwX2UkioMtPh7ubx6GR6",
+      "slot": 532380989,
       "status": "confirmed",
       "submittedBy": "Chi",
       "route": "Lan -> Bao -> Chi -> Solana",
       "routeBack": "Chi -> Bao -> Lan",
       "valueAtTap": {
         "usd": 10,
-        "rate": "0.999899",
-        "snapshotAt": 1797105035
+        "rate": "0.999862",
+        "snapshotAt": 1797106800
       },
       "valueAtSettlement": {
-        "usd": 9.9997,
-        "rate": 0.999869,
-        "snapshotAt": 1797105104
+        "usd": 10.0002,
+        "rate": 0.999887,
+        "snapshotAt": 1797106860
       }
     },
     {
@@ -130,9 +131,9 @@
     },
     {
       "name": "receiver balances",
-      "SOL": 0.086880973,
-      "testUSDC": "10.00101"
+      "SOL": 0.086926286,
+      "testUSDC": "10.00138"
     }
   ],
-  "finishedAt": "2026-12-12T19:51:48.595Z"
+  "finishedAt": "2026-12-12T20:21:42.272Z"
 }

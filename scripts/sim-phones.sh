@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepares the SIMULATED three-phone demo on running emulators: installs the APK, sets adb reverse for the
-# simulated radio hub (8791) and the proxy (8790), and names the phones via deep link.
+# simulated radio hub (8791) and the local Go API (8790), points the app at that local API and names the
+# phones via deep link. Run `npm run api` and `npm run meshsim` first.
 # Usage: scripts/sim-phones.sh <serial-for-Lan> <serial-for-Bao> <serial-for-Chi>
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,6 +14,6 @@ for i in 0 1 2; do
   "$ADB" -s "$s" install -r artifacts/red-pocket.apk >/dev/null
   "$ADB" -s "$s" reverse tcp:8791 tcp:8791 >/dev/null
   "$ADB" -s "$s" reverse tcp:8790 tcp:8790 >/dev/null
-  "$ADB" -s "$s" shell am start -a android.intent.action.VIEW -d "'redpocket://config?name=${names[$i]}&transport=sim'" app.redpocket.seeker >/dev/null
+  "$ADB" -s "$s" shell am start -a android.intent.action.VIEW -d "'redpocket://config?name=${names[$i]}&transport=sim&proxy=http%3A%2F%2Flocalhost%3A8790'" app.redpocket.seeker >/dev/null
   echo "${names[$i]} -> $s"
 done

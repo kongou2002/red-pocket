@@ -143,7 +143,7 @@ function Opened({ r, v, wallet }: { r: any; v: ReturnType<typeof verifyPacket>; 
         <H>Verified on this phone, offline</H>
         <Check pass={!v.gift?.errors?.length} label="Signed by the giver's wallet" detail={short(v.gift?.payer, 6)} />
         <Check pass={mine || r.role !== 'receiver'} label={r.role === 'receiver' ? 'Pays your wallet' : `Pays ${r.packet.meta.to?.name ?? 'the receiver'}`} detail={short(r.packet.meta.to?.wallet, 6)} />
-        <Check pass={!!snap} label="CoinGecko snapshot signed by the Red Pocket proxy" detail={snap ? `fetched ${new Date(snap.fetchedAt * 1000).toLocaleTimeString()}` : undefined} />
+        <Check pass={!!snap} label="CoinGecko snapshot signed by the Red Pocket API" detail={snap ? `fetched ${new Date(snap.fetchedAt * 1000).toLocaleTimeString()}` : undefined} />
         <Check pass={v.ok} label="Snapshot hash matches the memo inside the signed transaction" detail={memo ? `snap=${memo.snap.slice(0, 12)}… usd=${memo.usd.toFixed(2)} rate=${memo.rateStr}` : undefined} />
         <Check pass={!!v.gift?.nonceAccount} label="Single-use: durable nonce advances when it lands" detail={short(v.gift?.nonceAccount, 6)} />
       </Card>

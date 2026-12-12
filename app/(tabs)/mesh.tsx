@@ -26,11 +26,11 @@ export default function MeshScreen() {
         </View>
         {transport === 'sim' ? (
           <T small>
-            SIMULATION: frames travel through a hub on the host computer (server/mesh-sim.mjs over adb), and only between phones declared as
+            SIMULATION: frames travel through a hub on the host computer (the Go meshsim tool, reached over adb), and only between phones declared as
             neighbours. It stands in for Bluetooth so multi-hop relaying can be shown on emulators. Internet on offline phones is really off.
           </T>
         ) : transport === 'nearby' ? (
-          <T small>Google Play services Nearby Connections (Bluetooth, BLE, Wi-Fi), strategy P2P_CLUSTER. Needs physical phones.</T>
+          <T small>Google Play services Nearby Connections (Bluetooth, BLE, Wi-Fi), strategy P2P_CLUSTER. Real radios; no host computer involved.</T>
         ) : null}
         <T small muted>
           This phone: {online ? 'online (relays submit to Solana devnet)' : 'offline (stores and forwards)'}

@@ -5,7 +5,7 @@
 //	PASSPORT_KEYPAIR       ed25519 signing key (Solana keypair JSON); its public key is pinned in the app
 //	VENUE_KEYPAIR          devnet fee payer for setup sponsorship
 //	SOLANA_RPC_URL         default https://api.devnet.solana.com
-//	PORT                   default 8790
+//	PORT                   default 8790 (or LISTEN_ADDR, e.g. 127.0.0.1:8790 behind Caddy)
 //	PATH_PREFIX            optional, e.g. /redpocket when served at https://host/redpocket
 //	DATA_DIR               where setups.jsonl is appended (default ./data)
 //	ENV_FILE               optional .env file to load first (default ../.env when present)
@@ -93,7 +93,7 @@ func main() {
 	if prefix != "" {
 		h = stripPrefix(prefix, mux)
 	}
-	addr := ":" + env("PORT", "8790")
+	addr := env("LISTEN_ADDR", ":"+env("PORT", "8790"))
 	log.Printf("redpocket-api on %s%s (venue %s, passport signer %s)", addr, prefix, s.venue.Pubkey(), s.issuer.Pubkey())
 	srv := &http.Server{Addr: addr, Handler: cors(logged(h)), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())

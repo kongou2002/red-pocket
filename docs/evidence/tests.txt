@@ -1,0 +1,97 @@
+
+> expo-web3js-wallet@1.0.0 test
+> npm run test:ts && npm run test:go
+
+
+> expo-web3js-wallet@1.0.0 test:ts
+> tsc --noEmit && tsc --noEmit -p tsconfig.node.json && node --import tsx --test test/*.test.ts
+
+TAP version 13
+# Subtest: passport verifies only with the pinned key and untampered body
+ok 1 - passport verifies only with the pinned key and untampered body
+  ---
+  duration_ms: 6.031333
+  ...
+# Subtest: policy caps envelope size by exit depth and blocks thin pools
+ok 2 - policy caps envelope size by exit depth and blocks thin pools
+  ---
+  duration_ms: 10.295791
+  ...
+# Subtest: gift tx decodes offline: nonce advance first, transfer to receiver ATA, memo commitment
+ok 3 - gift tx decodes offline: nonce advance first, transfer to receiver ATA, memo commitment
+  ---
+  duration_ms: 10.355583
+  ...
+# Subtest: a relay cannot alter the signed transaction
+ok 4 - a relay cannot alter the signed transaction
+  ---
+  duration_ms: 5.830916
+  ...
+# Subtest: packet verification: snapshot must come from the pinned key and match the memo hash
+ok 5 - packet verification: snapshot must come from the pinned key and match the memo hash
+  ---
+  duration_ms: 7.029583
+  ...
+# Subtest: every hop accepts a genuine packet and drops forged ones
+ok 6 - every hop accepts a genuine packet and drops forged ones
+  ---
+  duration_ms: 25.246542
+  ...
+# Subtest: memo rate formatting never uses exponent notation
+ok 7 - memo rate formatting never uses exponent notation
+  ---
+  duration_ms: 0.160583
+  ...
+# Subtest: SOL gift: system transfer after the nonce advance, paid to the receiver
+ok 8 - SOL gift: system transfer after the nonce advance, paid to the receiver
+  ---
+  duration_ms: 3.490375
+  ...
+# Subtest: TS verifier accepts the golden passport and every mini under the test signer
+ok 9 - TS verifier accepts the golden passport and every mini under the test signer
+  ---
+  duration_ms: 34.903292
+  ...
+# Subtest: golden token entries drive the offline policy (real CoinGecko pools)
+ok 10 - golden token entries drive the offline policy (real CoinGecko pools)
+  ---
+  duration_ms: 11.413625
+  ...
+# Subtest: negative control: tampered body, wrong pin and swapped mini are rejected
+ok 11 - negative control: tampered body, wrong pin and swapped mini are rejected
+  ---
+  duration_ms: 4.722041
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 404.293166
+
+> expo-web3js-wallet@1.0.0 test:go
+> make -C backend test
+
+go vet ./...
+go test ./...
+ok  	redpocket/backend/cmd/meshsim	(cached)
+?   	redpocket/backend/cmd/redpocket-api	[no test files]
+?   	redpocket/backend/internal/coingecko	[no test files]
+?   	redpocket/backend/internal/ojson	[no test files]
+ok  	redpocket/backend/internal/passport	(cached)
+?   	redpocket/backend/internal/venue	[no test files]
+=== RUN   TestOnlyNeighboursHearEachOther
+--- PASS: TestOnlyNeighboursHearEachOther (0.71s)
+ok  	redpocket/backend/cmd/meshsim	1.065s
+?   	redpocket/backend/cmd/redpocket-api	[no test files]
+?   	redpocket/backend/internal/coingecko	[no test files]
+?   	redpocket/backend/internal/ojson	[no test files]
+=== RUN   TestGoldenParityWithJS
+--- PASS: TestGoldenParityWithJS (0.00s)
+=== RUN   TestGoldenNegativeControl
+--- PASS: TestGoldenNegativeControl (0.00s)
+ok  	redpocket/backend/internal/passport	0.360s
+?   	redpocket/backend/internal/venue	[no test files]

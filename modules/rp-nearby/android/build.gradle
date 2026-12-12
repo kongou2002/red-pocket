@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.redpocket'
+version = '0.1.0'
+
+android {
+  namespace 'app.redpocket.nearby'
+}
+
+dependencies {
+  implementation 'com.google.android.gms:play-services-nearby:19.3.0'
+}

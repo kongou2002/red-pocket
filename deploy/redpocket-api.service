@@ -1,0 +1,40 @@
+# systemd unit for the Red Pocket API (Go). Install:
+#   sudo useradd --system --home /opt/redpocket --shell /usr/sbin/nologin redpocket
+#   sudo install -d -o redpocket -g redpocket /opt/redpocket /opt/redpocket/data
+#   sudo install -m 0755 backend/bin/linux-amd64/redpocket-api /opt/redpocket/
+#   sudo install -d -m 0750 -o root -g redpocket /etc/redpocket
+#   sudo install -m 0640 -o root -g redpocket deploy/redpocket.env.example /etc/redpocket/redpocket.env   # then fill it in
+#   sudo install -m 0640 -o root -g redpocket <passport.json> <venue.json> /etc/redpocket/                 # devnet keys, never in git
+#   sudo cp deploy/redpocket-api.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now redpocket-api
+[Unit]
+Description=Red Pocket API (signed CoinGecko price passports + devnet setup sponsorship)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=redpocket
+Group=redpocket
+WorkingDirectory=/opt/redpocket
+EnvironmentFile=/etc/redpocket/redpocket.env
+ExecStart=/opt/redpocket/redpocket-api
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/redpocket/data
+ReadOnlyPaths=/etc/redpocket
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
