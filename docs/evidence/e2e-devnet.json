@@ -1,0 +1,105 @@
+{
+  "startedAt": "2026-12-12T19:37:47.597Z",
+  "steps": [
+    {
+      "name": "wallets",
+      "giver": "A2RA3kHYyojNBuJ6X3FtbeHCxd8F9ipkTqYhmtNYZcbC",
+      "receiver": "9oKJSAncs1MzpMVB5XEnfXAZ1qozTxshHxJHKhgmaLgC"
+    },
+    {
+      "name": "setup",
+      "nonceAccounts": [
+        "7Ey4W9BrYNfxMTrqFqArCUYgmQxM8NoUuHbSZGUkEJvt",
+        "7SXenpJGxT9Zci47JhmJBnQgZ33tTxbYvvgVeL7DwYay"
+      ],
+      "nonceSignature": "KwBLGS41xxiGhKK9PyRG1zdtAV6w2QN8TBJ9LDyTWwHtUAcr7SKbRAsQW7W3Ji1wYgcqgSb4zvQrs1SDurSXJSR",
+      "mirrorSignature": "5tVjWLTGAn1sovqooD4qB7CGZ84RB19toN9qVA6sENX19Z4wtG7WQ4LqKkH72f4tMbgqHJMb8WNvuneVH4FM5p1K",
+      "setupSignature": "5u47n62tYv62ET6e81pLH9SNmNAYTGgZjoVaRLZFKEcM4aABCbEneNZ2pkcPQugBTd3u8LxqZhDQXiSFqXF7P1gb"
+    },
+    {
+      "name": "offline kit",
+      "passportFetchedAt": 1797104269,
+      "nonceAccount": "7Ey4W9BrYNfxMTrqFqArCUYgmQxM8NoUuHbSZGUkEJvt",
+      "nonceValue": "FXWqgzNZFQxDVjXGdHyb9k8SPR5pS2HgSrHT71bqmNPo"
+    },
+    {
+      "name": "policy MOE",
+      "ok": false,
+      "checks": [
+        "PASS Price passport is recent: 2s old (max 6.0 h)",
+        "FAIL Exit side has enough depth: $4,780 of SOL in Moe / SOL (min $5,000)"
+      ]
+    },
+    {
+      "name": "policy SKR",
+      "ok": true,
+      "amount": 889.0755896080606,
+      "capTokens": 533937.4965621755,
+      "checks": [
+        "PASS Price passport is recent: 2s old (max 6.0 h)",
+        "PASS Exit side has enough depth: $230,218 of USDC in SKR / USDC (min $5,000)"
+      ]
+    },
+    {
+      "name": "signed offline",
+      "id": "5bnrN95xu35iEuueQFc14QvucBDhTXnw26fXrvxCPTrzL4RxDBV8AX4yDnvgmgFGC2134pJBJG49vvePcLwi5nGU",
+      "memo": "redpocket:v1 vnd=200000 rate=26086 snap=a89b98fca0d96f9e86a8bc4bd5367137 msg=Chuc mung nam moi",
+      "packetBytes": 6286
+    },
+    {
+      "name": "hop Bao verifies",
+      "ok": true,
+      "paysBao": true,
+      "valueVnd": 200000,
+      "valueKrw": 10161
+    },
+    {
+      "name": "forged packet dropped",
+      "ok": false,
+      "errors": [
+        "price snapshot: passport signature is invalid"
+      ]
+    },
+    {
+      "name": "submitted by Chi",
+      "t": "receipt",
+      "id": "5bnrN95xu35iEuueQFc14QvucBDhTXnw26fXrvxCPTrzL4RxDBV8AX4yDnvgmgFGC2134pJBJG49vvePcLwi5nGU",
+      "signature": "5bnrN95xu35iEuueQFc14QvucBDhTXnw26fXrvxCPTrzL4RxDBV8AX4yDnvgmgFGC2134pJBJG49vvePcLwi5nGU",
+      "slot": 532370316,
+      "status": "confirmed",
+      "route": [
+        "Giver",
+        "Bao",
+        "Chi"
+      ],
+      "valueAtTap": {
+        "vnd": 200000,
+        "rate": 26086,
+        "fetchedAt": 1797104269
+      },
+      "valueAtSettlement": {
+        "vnd": 199994,
+        "fetchedAt": 1797104333
+      }
+    },
+    {
+      "name": "receipt route back",
+      "path": "Chi <- Bao <- Giver"
+    },
+    {
+      "name": "replay",
+      "rejected": true,
+      "error": "Simulation failed. "
+    },
+    {
+      "name": "nonce reuse",
+      "rejected": true,
+      "error": "Simulation failed. "
+    },
+    {
+      "name": "receiver balance",
+      "SKR": "889.075589"
+    }
+  ],
+  "finishedAt": "2026-12-12T19:38:55.507Z"
+}

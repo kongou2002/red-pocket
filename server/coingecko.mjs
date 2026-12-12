@@ -23,17 +23,18 @@ export async function cg(pathAndQuery, ttlSec = 60) {
   return data
 }
 
-/** USDC price in VND and USD from /simple/price; VND-per-USD is derived from it. */
-export async function usdcVnd() {
-  const d = await cg('/simple/price?ids=usd-coin&vs_currencies=vnd,usd&include_last_updated_at=true', 60)
-  const u = d['usd-coin']
-  return {
-    usdcVnd: u.vnd,
-    usdcUsd: u.usd,
-    vndPerUsd: u.vnd / u.usd,
-    lastUpdatedAt: u.last_updated_at,
-    endpoint: '/simple/price?ids=usd-coin&vs_currencies=vnd,usd',
-  }
+/** SOL and USDC in every passport fiat, from /simple/price. */
+export async function basePrices(fiats) {
+  const vs = fiats.join(',')
+  const path = `/simple/price?ids=solana,usd-coin&vs_currencies=${vs}&include_last_updated_at=true`
+  return { data: await cg(path, 60), path: path.split('&include')[0] }
+}
+
+/** USD prices for mainnet mints, from the onchain simple token price endpoint. */
+export async function onchainTokenPrices(mints) {
+  const path = `/onchain/simple/networks/solana/token_price/${mints.join(',')}`
+  const d = await cg(path, 60)
+  return { prices: d.data?.attributes?.token_prices ?? {}, path: '/onchain/simple/networks/solana/token_price/{mints}' }
 }
 
 /** Deepest pool for a mainnet Solana token, from the token's top pools. */
