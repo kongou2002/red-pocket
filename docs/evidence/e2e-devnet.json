@@ -1,105 +1,138 @@
 {
-  "startedAt": "2026-12-12T19:37:47.597Z",
+  "startedAt": "2026-12-12T19:50:39.269Z",
+  "proxy": "http://localhost:8790",
   "steps": [
     {
       "name": "wallets",
-      "giver": "A2RA3kHYyojNBuJ6X3FtbeHCxd8F9ipkTqYhmtNYZcbC",
-      "receiver": "9oKJSAncs1MzpMVB5XEnfXAZ1qozTxshHxJHKhgmaLgC"
+      "giver": "3YjMhrcGB3YeyEEYGcspFoRCRW8AGJECDcEDynTEGmLv",
+      "receiver": "7zo62STpiGVhdxxo3MSDtxTypJVPocgEkukz7YtQPTrZ"
     },
     {
       "name": "setup",
       "nonceAccounts": [
-        "7Ey4W9BrYNfxMTrqFqArCUYgmQxM8NoUuHbSZGUkEJvt",
-        "7SXenpJGxT9Zci47JhmJBnQgZ33tTxbYvvgVeL7DwYay"
+        "APxvaouT3JvVYajTTNLyVJEAL492Mg3bSVZkaArA9zNu",
+        "E4UypxULs9bFRqjyxd8AoppWnkKY2EVP3XwMxNfHPcRf"
       ],
-      "nonceSignature": "KwBLGS41xxiGhKK9PyRG1zdtAV6w2QN8TBJ9LDyTWwHtUAcr7SKbRAsQW7W3Ji1wYgcqgSb4zvQrs1SDurSXJSR",
-      "mirrorSignature": "5tVjWLTGAn1sovqooD4qB7CGZ84RB19toN9qVA6sENX19Z4wtG7WQ4LqKkH72f4tMbgqHJMb8WNvuneVH4FM5p1K",
-      "setupSignature": "5u47n62tYv62ET6e81pLH9SNmNAYTGgZjoVaRLZFKEcM4aABCbEneNZ2pkcPQugBTd3u8LxqZhDQXiSFqXF7P1gb"
+      "nonceSignature": "5ZF2oHZCZ2MJZt3jmwCBDDDh1ARRuB372zphcjv1fD48kB4mXrNn51mqRSHpruzSARnZ5dRv31MA2ccZzfyV1FiD",
+      "setupSignature": "3UGj8VqXVbwxSJYV6M9LwB93nRW7jjRvDrJSVkK6CM3vSLwT3XbwaziGDmGj4n9G5TWonzej54urb1SUUez55vnZ",
+      "solGrant": 0.4
     },
     {
       "name": "offline kit",
-      "passportFetchedAt": 1797104269,
-      "nonceAccount": "7Ey4W9BrYNfxMTrqFqArCUYgmQxM8NoUuHbSZGUkEJvt",
-      "nonceValue": "FXWqgzNZFQxDVjXGdHyb9k8SPR5pS2HgSrHT71bqmNPo"
-    },
-    {
-      "name": "policy MOE",
-      "ok": false,
-      "checks": [
-        "PASS Price passport is recent: 2s old (max 6.0 h)",
-        "FAIL Exit side has enough depth: $4,780 of SOL in Moe / SOL (min $5,000)"
+      "passportFetchedAt": 1797105035,
+      "nonceValues": [
+        "EbD1w11S4mgHhj9RArGrjAepnmdneDLT8GWzsydFE9Ln",
+        "EbD1w11S4mgHhj9RArGrjAepnmdneDLT8GWzsydFE9Ln"
       ]
     },
     {
-      "name": "policy SKR",
+      "name": "policy SOL $5",
       "ok": true,
-      "amount": 889.0755896080606,
-      "capTokens": 533937.4965621755,
+      "amount": 0.08688097306689835,
+      "capUsd": 46638,
       "checks": [
-        "PASS Price passport is recent: 2s old (max 6.0 h)",
-        "PASS Exit side has enough depth: $230,218 of USDC in SKR / USDC (min $5,000)"
+        "PASS Price passport is recent: 7s old (max 6.0 h)",
+        "PASS Exit side has enough depth: $2,331,901 of USDC in SOL / USDC (min $5,000)"
       ]
     },
     {
-      "name": "signed offline",
-      "id": "5bnrN95xu35iEuueQFc14QvucBDhTXnw26fXrvxCPTrzL4RxDBV8AX4yDnvgmgFGC2134pJBJG49vvePcLwi5nGU",
-      "memo": "redpocket:v1 vnd=200000 rate=26086 snap=a89b98fca0d96f9e86a8bc4bd5367137 msg=Chuc mung nam moi",
-      "packetBytes": 6286
+      "name": "signed offline SOL",
+      "id": "2eq4K3fH9QZuWTe8toineDksNCU4GL2sdJvFVHT1HDxkikZyzksGpAbucUsAfBu6qrV1NqNby66NmvXFXLi1Vbx4",
+      "memo": "redpocket:v1 usd=5.00 rate=57.55 snap=0bba74f441e83e659f511d3cfa80bc0e msg=Happy Lunar New Year",
+      "packetBytes": 1935
     },
     {
-      "name": "hop Bao verifies",
+      "name": "policy USDC $10",
+      "ok": true,
+      "amount": 10.001010102020304,
+      "capUsd": 122480,
+      "checks": [
+        "PASS Price passport is recent: 7s old (max 6.0 h)",
+        "PASS Exit side has enough depth: $11,895,014 of SOL in SOL / USDC (min $5,000)"
+      ]
+    },
+    {
+      "name": "signed offline USDC",
+      "id": "5BGdz5yPKiT5ZtL6pbLMSDhrotP4SJFj5mn6VhWxZM4rQc2ZJrHQSD2YqZ7Nsv7GbS72LtTubxLLJ45LKUEEKPQv",
+      "memo": "redpocket:v1 usd=10.00 rate=0.999899 snap=06fbb8fc37936670215986af0582fef6 msg=Good fortune",
+      "packetBytes": 2207
+    },
+    {
+      "name": "hop Bao verifies SOL packet",
       "ok": true,
       "paysBao": true,
-      "valueVnd": 200000,
-      "valueKrw": 10161
+      "valueUsd": 4.99999999615
     },
     {
-      "name": "forged packet dropped",
+      "name": "forged snapshot dropped",
       "ok": false,
       "errors": [
         "price snapshot: passport signature is invalid"
       ]
     },
     {
-      "name": "submitted by Chi",
-      "t": "receipt",
-      "id": "5bnrN95xu35iEuueQFc14QvucBDhTXnw26fXrvxCPTrzL4RxDBV8AX4yDnvgmgFGC2134pJBJG49vvePcLwi5nGU",
-      "signature": "5bnrN95xu35iEuueQFc14QvucBDhTXnw26fXrvxCPTrzL4RxDBV8AX4yDnvgmgFGC2134pJBJG49vvePcLwi5nGU",
-      "slot": 532370316,
+      "name": "swapped (validly signed) snapshot dropped",
+      "ok": false,
+      "errors": [
+        "price snapshot does not match the on-chain memo commitment",
+        "snapshot does not price the gifted token"
+      ]
+    },
+    {
+      "name": "receipt SOL",
+      "signature": "2eq4K3fH9QZuWTe8toineDksNCU4GL2sdJvFVHT1HDxkikZyzksGpAbucUsAfBu6qrV1NqNby66NmvXFXLi1Vbx4",
+      "slot": 532373507,
       "status": "confirmed",
-      "route": [
-        "Giver",
-        "Bao",
-        "Chi"
-      ],
+      "submittedBy": "Chi",
+      "route": "Lan -> Bao -> Chi -> Solana",
+      "routeBack": "Chi -> Bao -> Lan",
       "valueAtTap": {
-        "vnd": 200000,
-        "rate": 26086,
-        "fetchedAt": 1797104269
+        "usd": 5,
+        "rate": "57.55",
+        "snapshotAt": 1797105035
       },
       "valueAtSettlement": {
-        "vnd": 199994,
-        "fetchedAt": 1797104333
+        "usd": 5,
+        "rate": 57.55,
+        "snapshotAt": 1797105104
       }
     },
     {
-      "name": "receipt route back",
-      "path": "Chi <- Bao <- Giver"
+      "name": "receipt USDC",
+      "signature": "5BGdz5yPKiT5ZtL6pbLMSDhrotP4SJFj5mn6VhWxZM4rQc2ZJrHQSD2YqZ7Nsv7GbS72LtTubxLLJ45LKUEEKPQv",
+      "slot": 532373515,
+      "status": "confirmed",
+      "submittedBy": "Chi",
+      "route": "Lan -> Bao -> Chi -> Solana",
+      "routeBack": "Chi -> Bao -> Lan",
+      "valueAtTap": {
+        "usd": 10,
+        "rate": "0.999899",
+        "snapshotAt": 1797105035
+      },
+      "valueAtSettlement": {
+        "usd": 9.9997,
+        "rate": 0.999869,
+        "snapshotAt": 1797105104
+      }
     },
     {
-      "name": "replay",
+      "name": "replay of the settled SOL envelope",
       "rejected": true,
-      "error": "Simulation failed. "
+      "error": "Transaction simulation failed: Blockhash not found",
+      "logs": []
     },
     {
-      "name": "nonce reuse",
+      "name": "second gift signed with the already-used nonce value",
       "rejected": true,
-      "error": "Simulation failed. "
+      "error": "Transaction simulation failed: Blockhash not found",
+      "logs": []
     },
     {
-      "name": "receiver balance",
-      "SKR": "889.075589"
+      "name": "receiver balances",
+      "SOL": 0.086880973,
+      "testUSDC": "10.00101"
     }
   ],
-  "finishedAt": "2026-12-12T19:38:55.507Z"
+  "finishedAt": "2026-12-12T19:51:48.595Z"
 }

@@ -16,7 +16,6 @@ import {
 import {
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
-  createMintToCheckedInstruction,
   getAssociatedTokenAddressSync,
 } from '@solana/spl-token'
 import { FAUCET_PROGRAM_ID, RPC_URL, TEST_USDC_MINT, VENUE_KEYPAIR } from './config.mjs'
@@ -92,32 +91,16 @@ export async function createNonceAccounts(wallet, count) {
   return { signature, accounts: keys.map((k) => k.publicKey.toBase58()) }
 }
 
-/** Mints devnet mirror tokens to the wallet (venue is mint authority). */
-export async function mintMirrors(wallet, grants) {
-  const owner = new PublicKey(wallet)
-  const ixs = []
-  for (const g of grants) {
-    const mint = new PublicKey(g.devnetMint)
-    const dest = ata(owner, mint)
-    ixs.push(
-      createAssociatedTokenAccountIdempotentInstruction(venue().publicKey, dest, owner, mint),
-      createMintToCheckedInstruction(mint, dest, venue().publicKey, BigInt(g.raw), g.decimals),
-    )
-  }
-  ixs.push(memo('redpocket:mirror-grant'))
-  return sendAndConfirm(await compile(ixs))
-}
-
 /**
  * The transaction the giver signs through MWA during setup: the test-USDC faucet (the wallet is the
- * faucet's required signer) plus a small devnet SOL grant for gift fees. The venue pays the fee.
+ * faucet's required signer) plus a devnet SOL grant for SOL gifts and fees. The venue pays the fee.
  */
-export async function buildSetupTx(wallet, gasLamports) {
+export async function buildSetupTx(wallet, solLamports) {
   const user = new PublicKey(wallet)
   const dest = ata(user, USDC_MINT)
   const [mintAuthority] = PublicKey.findProgramAddressSync([Buffer.from('mint-authority')], FAUCET)
   return compile([
-    SystemProgram.transfer({ fromPubkey: venue().publicKey, toPubkey: user, lamports: gasLamports }),
+    SystemProgram.transfer({ fromPubkey: venue().publicKey, toPubkey: user, lamports: solLamports }),
     createAssociatedTokenAccountIdempotentInstruction(venue().publicKey, dest, user, USDC_MINT),
     new TransactionInstruction({
       programId: FAUCET,

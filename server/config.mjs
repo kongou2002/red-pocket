@@ -28,8 +28,7 @@ export const TEST_USDC_DECIMALS = 6
 // Offline-readiness grant made by the venue on devnet when a giver prepares for offline gifting.
 export const SETUP = {
   nonceAccounts: 3, // one durable nonce per offline envelope in flight
-  gasLamports: 30_000_000, // 0.03 devnet SOL for fees + recipient token-account rent
-  mirrorGrantUsd: 40, // each mirror token is granted worth about $40 at the current CoinGecko price
+  solGrantLamports: 400_000_000, // 0.4 devnet SOL: gift budget + fees + recipient token-account rent
   cooldownSec: 120,
 }
 export const MESH_PORT = Number(process.env.MESH_PORT ?? 8791)

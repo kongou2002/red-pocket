@@ -1,0 +1,213 @@
+// The gift composer: a USD amount, SOL or test USDC from the wallet, CoinGecko giftability + exit cap.
+import React, { useMemo, useState } from 'react'
+import { Pressable, TextInput, View } from 'react-native'
+import { MaterialIcons } from '@expo/vector-icons'
+import { VersionedTransaction } from '@solana/web3.js'
+import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import * as Haptics from 'expo-haptics'
+import { checkEnvelope, formatAge } from '@/shared/policy'
+import { buildGift, finishSetup, getState, handOver, readyNonce, requestSetup, useEngine, type Packet } from '@/lib/engine'
+import { Attribution, Btn, C, Card, Check, Chip, H, T, ago, fmtAmount, fmtUsd, useTick } from './rp'
+
+export const USD_PRESETS = [2, 5, 10, 20]
+
+export type Draft = ReturnType<typeof useGiftDraft>
+
+export function useGiftDraft() {
+  useTick(10_000)
+  const passportState = useEngine((s) => s.passport)
+  const balances = useEngine((s) => s.balances)
+  const [usd, setUsd] = useState(10)
+  const [symbol, setSymbol] = useState('SOL')
+  const [greeting, setGreeting] = useState('Happy Lunar New Year!')
+  const passport = useMemo(() => (passportState ? JSON.parse(passportState.signed.body) : null), [passportState])
+  const nowSec = Math.floor(Date.now() / 1000)
+
+  const options = useMemo(() => {
+    if (!passport) return []
+    return passport.tokens.map((entry: any) => {
+      const reserve = entry.devnetMint === 'native' ? 0.01 : 0 // keep some SOL for fees and rent
+      const bal = Math.max(0, Number(BigInt(balances[entry.devnetMint] ?? '0')) / 10 ** entry.decimals - reserve)
+      const amount = entry.priceUsd > 0 ? usd / entry.priceUsd : 0
+      const check = checkEnvelope(amount, entry, passport, nowSec)
+      return { entry, bal, amount, check, capUsd: check.capUsd, enough: bal >= amount }
+    })
+  }, [passport, balances, usd, nowSec])
+
+  const chosen = options.find((o: any) => o.entry.symbol === symbol) ?? null
+  const ok = !!chosen && chosen.check.ok && chosen.enough
+  return { passport, passportState, usd, setUsd, symbol, setSymbol, greeting, setGreeting, options, chosen, ok }
+}
+
+export function GiftComposer({ draft }: { draft: Draft }) {
+  const { passport, passportState, usd, setUsd, symbol, setSymbol, greeting, setGreeting, options, chosen } = draft
+  if (!passport) {
+    return (
+      <Card>
+        <H>No price passport yet</H>
+        <T muted>Go online once so the app can fetch a signed CoinGecko snapshot. It is what prices gifts offline.</T>
+      </Card>
+    )
+  }
+  return (
+    <>
+      <Card>
+        <H>Worth at least</H>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          {USD_PRESETS.map((v) => (
+            <Chip key={v} label={`$${v}`} active={usd === v} onPress={() => setUsd(v)} />
+          ))}
+        </View>
+        <T style={{ fontSize: 24, fontWeight: '800', color: C.red }}>{fmtUsd(usd)}</T>
+        <TextInput
+          value={greeting}
+          onChangeText={setGreeting}
+          maxLength={60}
+          placeholder="Greeting"
+          style={{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, color: C.ink, backgroundColor: C.paper }}
+        />
+      </Card>
+
+      <Card>
+        <H>Gift it as</H>
+        <T small muted>
+          CoinGecko sets the amount (USD price) and the exit check (deepest mainnet pool): one envelope stays under 5% modeled sell impact and
+          2% of sell-side depth.
+        </T>
+        {options.map((o: any) => {
+          const active = o.entry.symbol === symbol
+          const blocked = !o.check.giftable
+          return (
+            <Pressable
+              key={o.entry.symbol}
+              onPress={() => setSymbol(o.entry.symbol)}
+              style={{
+                borderWidth: 1.5,
+                borderColor: active ? C.red : C.line,
+                borderRadius: 14,
+                padding: 12,
+                backgroundColor: active ? '#FFF1F1' : '#fff',
+                gap: 4,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <MaterialIcons name={active ? 'radio-button-checked' : 'radio-button-unchecked'} size={20} color={active ? C.red : C.muted} />
+                <T bold style={{ flex: 1 }}>
+                  {fmtAmount(o.amount, 6)} {o.entry.symbol} <T small muted>{o.entry.name}</T>
+                </T>
+                <T small bold style={{ color: blocked ? C.red : o.enough ? C.green : C.amber }}>
+                  {blocked ? 'Blocked' : !o.enough ? 'Not enough' : 'Giftable'}
+                </T>
+              </View>
+              <T small muted>
+                1 {o.entry.symbol} = {fmtUsd(o.entry.priceUsd)} · balance {fmtAmount(o.bal)} {o.entry.symbol}
+              </T>
+              <T small muted>
+                {blocked
+                  ? o.check.checks.filter((c: any) => !c.pass).map((c: any) => c.detail).join(' · ')
+                  : `Exit cap ${fmtUsd(o.capUsd)} per envelope · ${o.entry.poolName} on ${o.entry.dex}`}
+              </T>
+            </Pressable>
+          )
+        })}
+      </Card>
+
+      {chosen ? (
+        <Card tone="gold">
+          <H>
+            {fmtAmount(chosen.amount, 6)} {symbol} = {fmtUsd(usd)}
+          </H>
+          {chosen.check.checks.map((c: any) => (
+            <Check key={c.id} pass={c.pass} label={c.label} detail={c.detail} />
+          ))}
+          <Check
+            pass={chosen.check.withinCap}
+            label="Within the exit cap"
+            detail={`${(chosen.check.modeledImpact * 100).toFixed(6)}% modeled sell impact for this envelope`}
+          />
+          <Check pass={chosen.enough} label="Covered by your balance" detail={`${fmtAmount(chosen.bal)} ${symbol} available`} />
+          <T small muted>
+            Snapshot {formatAge(Math.floor(Date.now() / 1000) - passport.fetchedAt)} old. The USD value, the {symbol}/USD rate and a hash of this
+            snapshot go into the signed transaction&apos;s memo, so no relay can change the quoted price.
+          </T>
+        </Card>
+      ) : null}
+      <Attribution fetchedAt={passport.fetchedAt} via={passportState?.source === 'mesh' ? passportState.via : null} />
+    </>
+  )
+}
+
+/** Sign the gift with MWA (sign only, no send) and hand it over. Works with no internet. */
+export function useSignAndHand() {
+  const { signTransactions } = useMobileWallet()
+  return async (draft: Draft, target: { peerId?: string; name: string; wallet: string }): Promise<Packet> => {
+    const built = buildGift({ to: target.wallet, symbol: draft.symbol, amount: draft.chosen!.amount, usd: draft.usd, greeting: draft.greeting })
+    const signed = (await signTransactions([built.tx]))[0] as VersionedTransaction
+    const packet = handOver(signed, built, target)
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+    return packet
+  }
+}
+
+/** Offline kit card: durable nonces, fee balance, price passport. Setup needs internet once. */
+export function OfflineKit() {
+  useTick()
+  const { account, connect, signTransactions } = useMobileWallet()
+  const nonces = useEngine((s) => s.nonces)
+  const online = useEngine((s) => s.online)
+  const sol = useEngine((s) => Number(BigInt(s.balances.native ?? '0')) / 1e9)
+  const passport = useEngine((s) => s.passport)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const ready = nonces.filter((n) => n.state === 'ready' && n.value).length
+  const setup = async () => {
+    setErr(null)
+    setBusy(true)
+    try {
+      const acct = account ?? (await connect())
+      const wallet = acct.address.toBase58()
+      const data = await requestSetup(wallet)
+      const tx = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(data.setupTx, 'base64')))
+      const [signed] = (await signTransactions([tx])) as VersionedTransaction[]
+      await finishSetup(signed, data)
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+    } catch (e: any) {
+      setErr(e?.message ?? String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <MaterialIcons name="backpack" size={22} color={C.red} />
+        <H style={{ flex: 1 }}>Offline kit</H>
+        <T small bold style={{ color: ready ? C.green : C.amber }}>
+          {ready ? `${ready} envelope${ready > 1 ? 's' : ''} ready` : 'Not ready'}
+        </T>
+      </View>
+      <T small muted>
+        Durable nonces: {ready} ready / {nonces.length} · Fee balance {sol.toFixed(4)} SOL · Price passport{' '}
+        {passport ? `${ago(passport.fetchedAt)}${passport.source === 'mesh' ? ` (via ${passport.via})` : ''}` : 'missing'}
+      </T>
+      {readyNonce() ? null : (
+        <T small>Each offline envelope uses one durable nonce account, so a gift can be signed now and land on Solana later.</T>
+      )}
+      <Btn
+        title={nonces.length ? 'Top up offline kit' : 'Prepare offline kit'}
+        icon="bolt"
+        kind={ready ? 'ghost' : 'primary'}
+        busy={busy}
+        disabled={!online}
+        onPress={setup}
+      />
+      {!online ? <T small muted>Needs internet once. Gifting itself works offline.</T> : null}
+      {err ? <T small style={{ color: C.red }}>{err}</T> : null}
+    </Card>
+  )
+}
+
+export function lastSentTo() {
+  const s = getState()
+  return Object.values(s.packets).filter((r) => r.role === 'giver')
+}

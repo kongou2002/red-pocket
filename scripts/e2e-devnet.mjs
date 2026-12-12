@@ -1,5 +1,5 @@
-// Headless end-to-end run of the Red Pocket protocol on devnet (no phone): the same shared code the app
-// uses. Keypairs stand in for MWA wallets. Requires the proxy running (npm run server).
+// Headless end-to-end run of the Red Pocket protocol on devnet (no phone), using the same shared code as
+// the app. Keypairs stand in for MWA wallets. Requires the proxy running (npm run server).
 //   node scripts/e2e-devnet.mjs [proxyUrl]
 import fs from 'node:fs'
 import { Connection, Keypair, PublicKey, VersionedTransaction } from '@solana/web3.js'
@@ -9,10 +9,11 @@ import { checkEnvelope } from '../shared/policy.js'
 
 const PROXY = process.argv[2] ?? 'http://localhost:8790'
 const connection = new Connection('https://api.devnet.solana.com', 'confirmed')
-const out = { startedAt: new Date().toISOString(), steps: [] }
+const out = { startedAt: new Date().toISOString(), proxy: PROXY, steps: [] }
+const big = (k, v) => (typeof v === 'bigint' ? v.toString() : v)
 const step = (name, data) => {
-  out.steps.push({ name, ...data })
-  console.log(`- ${name}`, JSON.stringify(data, (k, v) => (typeof v === 'bigint' ? v.toString() : v)))
+  out.steps.push({ name, ...JSON.parse(JSON.stringify(data, big)) })
+  console.log(`- ${name}`, JSON.stringify(data, big))
 }
 const j = async (path, body) => {
   const res = await fetch(PROXY + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
@@ -20,91 +21,137 @@ const j = async (path, body) => {
   if (!res.ok) throw new Error(`${path}: ${data.error}`)
   return data
 }
+async function waitConfirmed(sig) {
+  for (let i = 0; i < 40; i++) {
+    const st = (await connection.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0]
+    if (st?.confirmationStatus === 'confirmed' || st?.confirmationStatus === 'finalized') return st
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  throw new Error(`not confirmed: ${sig}`)
+}
+async function rejected(label, raw) {
+  try {
+    const sig = await connection.sendRawTransaction(raw)
+    step(label, { rejected: false, signature: sig })
+  } catch (e) {
+    const logs = e?.logs ?? (typeof e?.getLogs === 'function' ? await e.getLogs(connection).catch(() => []) : [])
+    const msg = String(e?.transactionMessage ?? e?.message ?? e).split('\n')[0]
+    step(label, { rejected: true, error: msg.slice(0, 160), logs: (logs ?? []).slice(-3) })
+  }
+}
 
 const giver = Keypair.generate()
 const receiver = Keypair.generate()
 step('wallets', { giver: giver.publicKey.toBase58(), receiver: receiver.publicKey.toBase58() })
 
-// 1. Online setup: durable nonces (authority = giver), mirror tokens, signed setup tx (faucet + fee grant).
+// 1. ONLINE setup: durable nonces (authority = giver) + setup tx the wallet signs (faucet + SOL grant).
 const setup = await j('/api/setup', { wallet: giver.publicKey.toBase58(), nonces: 2 })
 const setupTx = VersionedTransaction.deserialize(Buffer.from(setup.setupTx, 'base64'))
-setupTx.sign([giver]) // in the app this is MWA signTransactions
+setupTx.sign([giver]) // the app does this with MWA signTransactions
 const setupSig = await connection.sendRawTransaction(setupTx.serialize())
-await connection.confirmTransaction({ signature: setupSig, blockhash: setupTx.message.recentBlockhash, lastValidBlockHeight: setup.lastValidBlockHeight }, 'confirmed')
-step('setup', { nonceAccounts: setup.nonceAccounts, nonceSignature: setup.nonceSignature, mirrorSignature: setup.mirrorSignature, setupSignature: setupSig })
+await waitConfirmed(setupSig)
+step('setup', { nonceAccounts: setup.nonceAccounts, nonceSignature: setup.nonceSignature, setupSignature: setupSig, solGrant: setup.solGrant })
 
-// 2. Snapshot the price passport and the nonce value while online.
 const passportSigned = setup.passport
 const passport = verifyPassport(passportSigned).passport
-const nonceAccount = setup.nonceAccounts[0]
-const nonceInfo = await connection.getNonce(new PublicKey(nonceAccount))
-step('offline kit', { passportFetchedAt: passport.fetchedAt, nonceAccount, nonceValue: nonceInfo.nonce })
+const nonces = await Promise.all(setup.nonceAccounts.map((a) => connection.getNonce(new PublicKey(a))))
+step('offline kit', { passportFetchedAt: passport.fetchedAt, nonceValues: nonces.map((n) => n.nonce) })
 
-// 3. OFFLINE from here for the giver: choose a token, check giftability, build + sign.
+// 2. OFFLINE giver: price with the snapshot, run the exit check, build and sign two envelopes.
 const now = Math.floor(Date.now() / 1000)
-const vnd = 200_000
-const moe = passport.tokens.find((t) => t.symbol === 'MOE')
-const moeCheck = checkEnvelope((vnd / passport.fx.vnd) / moe.priceUsd, moe, passport, now)
-step('policy MOE', { ok: moeCheck.ok, checks: moeCheck.checks.map((c) => `${c.pass ? 'PASS' : 'FAIL'} ${c.label}: ${c.detail}`) })
-const skr = passport.tokens.find((t) => t.symbol === 'SKR')
-const amount = vnd / passport.fx.vnd / skr.priceUsd
-const skrCheck = checkEnvelope(amount, skr, passport, now)
-step('policy SKR', { ok: skrCheck.ok, amount, capTokens: skrCheck.capTokens, checks: skrCheck.checks.map((c) => `${c.pass ? 'PASS' : 'FAIL'} ${c.label}: ${c.detail}`) })
-const amountRaw = BigInt(Math.floor(amount * 10 ** skr.decimals))
-const memo = giftMemo({ vnd, usdcVnd: passport.fx.vnd, snap: snapshotHash(passportSigned), msg: 'Chuc mung nam moi' })
-const giftTx = buildGiftTx({ from: giver.publicKey.toBase58(), to: receiver.publicKey.toBase58(), token: skr, amountRaw, nonceAccount, nonceValue: nonceInfo.nonce, memo })
-giftTx.sign([giver])
-const packet = makePacket({ signedTx: Buffer.from(giftTx.serialize()).toString('base64'), priceSnapshot: passportSigned, from: { name: 'Giver' }, to: { name: 'Bao', wallet: receiver.publicKey.toBase58() }, symbol: 'SKR' })
-packet.hopPath.push({ name: 'Giver', online: false }, { name: 'Bao', online: false })
-step('signed offline', { id: packet.id, memo, packetBytes: JSON.stringify(packet).length })
+function envelope(symbol, usd, nonceIdx, msg) {
+  const entry = passport.tokens.find((t) => t.symbol === symbol)
+  const amount = usd / entry.priceUsd
+  const check = checkEnvelope(amount, entry, passport, now)
+  step(`policy ${symbol} $${usd}`, {
+    ok: check.ok,
+    amount,
+    capUsd: Math.round(check.capUsd),
+    checks: check.checks.map((c) => `${c.pass ? 'PASS' : 'FAIL'} ${c.label}: ${c.detail}`),
+  })
+  const mini = passportSigned.minis[symbol]
+  const memo = giftMemo({ usd, rate: entry.priceUsd, snap: snapshotHash(mini), msg })
+  const tx = buildGiftTx({
+    from: giver.publicKey.toBase58(),
+    to: receiver.publicKey.toBase58(),
+    token: entry,
+    amountRaw: BigInt(Math.floor(amount * 10 ** entry.decimals)),
+    nonceAccount: setup.nonceAccounts[nonceIdx],
+    nonceValue: nonces[nonceIdx].nonce,
+    memo,
+  })
+  tx.sign([giver]) // MWA signTransactions (sign only, no send)
+  const packet = makePacket({
+    signedTx: Buffer.from(tx.serialize()).toString('base64'),
+    priceSnapshot: mini,
+    from: { name: 'Lan' },
+    to: { name: 'Bao', wallet: receiver.publicKey.toBase58() },
+    symbol,
+  })
+  packet.hopPath.push({ name: 'Lan', online: false }, { name: 'Bao', online: false })
+  step(`signed offline ${symbol}`, { id: packet.id, memo, packetBytes: JSON.stringify(packet).length })
+  return packet
+}
+const solPacket = envelope('SOL', 5, 0, 'Happy Lunar New Year')
+const usdcPacket = envelope('USDC', 10, 1, 'Good fortune')
 
-// 4. Hops verify before forwarding. Bao (receiver) -> Chi (online relay).
-const atBao = verifyPacket(packet)
-step('hop Bao verifies', { ok: atBao.ok, paysBao: paysOwner(atBao.gift.transfer, receiver.publicKey.toBase58()), valueVnd: Math.round(giftValue(atBao.gift, atBao.snapshot).fiat.vnd), valueKrw: Math.round(giftValue(atBao.gift, atBao.snapshot).fiat.krw) })
-const forged = { ...packet, priceSnapshot: { ...packet.priceSnapshot, body: packet.priceSnapshot.body.replace('"vnd":', '"vnd":1') } }
-step('forged packet dropped', { ok: verifyPacket(forged).ok, errors: verifyPacket(forged).errors })
-const relayed = { ...packet, ttl: packet.ttl - 1, hopPath: [...packet.hopPath, { name: 'Chi', online: true }] }
+// 3. Every hop verifies before forwarding; forged packets are dropped.
+const atBao = verifyPacket(solPacket)
+step('hop Bao verifies SOL packet', {
+  ok: atBao.ok,
+  paysBao: paysOwner(atBao.gift.transfer, receiver.publicKey.toBase58()),
+  valueUsd: giftValue(atBao.gift, atBao.snapshot).usd,
+})
+const forged = { ...solPacket, priceSnapshot: { ...solPacket.priceSnapshot, body: solPacket.priceSnapshot.body.replace('"priceUsd":', '"priceUsd":9') } }
+step('forged snapshot dropped', { ok: verifyPacket(forged).ok, errors: verifyPacket(forged).errors })
+const swapped = { ...solPacket, priceSnapshot: usdcPacket.priceSnapshot }
+step('swapped (validly signed) snapshot dropped', { ok: verifyPacket(swapped).ok, errors: verifyPacket(swapped).errors })
 
-// 5. Chi is online: refresh latestQuote (never touches signedTx), submit, confirm.
-await new Promise((r) => setTimeout(r, 61_000)) // let the proxy's 60 s passport cache roll over
-relayed.latestQuote = await j('/api/passport')
-const atChi = verifyPacket(relayed)
-const sig = await connection.sendRawTransaction(Buffer.from(relayed.signedTx, 'base64'))
-let status
-for (let i = 0; i < 30; i++) {
-  status = (await connection.getSignatureStatuses([sig])).value[0]
-  if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') break
-  await new Promise((r) => setTimeout(r, 1000))
+// 4. Chi is online: attaches a fresher CoinGecko quote (never touches signedTx), submits, confirms.
+console.log('  waiting 61 s so the proxy issues a newer snapshot for the settlement quote…')
+await new Promise((r) => setTimeout(r, 61_000))
+const fresh = await j('/api/passport')
+for (const p of [solPacket, usdcPacket]) {
+  const relayed = { ...p, ttl: p.ttl - 1, hopPath: [...p.hopPath, { name: 'Chi', online: true }], latestQuote: fresh.minis[p.meta.symbol] }
+  const v = verifyPacket(relayed)
+  const sig = await connection.sendRawTransaction(Buffer.from(relayed.signedTx, 'base64'))
+  const st = await waitConfirmed(sig)
+  const atSettle = giftValue(v.gift, v.latest)
+  step(`receipt ${p.meta.symbol}`, {
+    signature: sig,
+    slot: st.slot,
+    status: st.err ? 'failed' : 'confirmed',
+    submittedBy: 'Chi',
+    route: relayed.hopPath.map((h) => h.name).join(' -> ') + ' -> Solana',
+    routeBack: [...relayed.hopPath].reverse().map((h) => h.name).join(' -> '),
+    valueAtTap: { usd: v.gift.memo.usd, rate: v.gift.memo.rateStr, snapshotAt: v.snapshot.fetchedAt },
+    valueAtSettlement: { usd: Number(atSettle.usd.toFixed(4)), rate: atSettle.entry.priceUsd, snapshotAt: v.latest.fetchedAt },
+  })
 }
-const receipt = {
-  t: 'receipt', id: relayed.id, signature: sig, slot: status?.slot, status: status?.err ? 'failed' : 'confirmed',
-  route: relayed.hopPath.map((h) => h.name),
-  valueAtTap: { vnd: atChi.gift.memo.vnd, rate: atChi.gift.memo.rate, fetchedAt: atChi.snapshot.fetchedAt },
-  valueAtSettlement: { vnd: Math.round(giftValue(atChi.gift, atChi.latest).fiat.vnd), fetchedAt: atChi.latest.fetchedAt },
-}
-step('submitted by Chi', receipt)
-step('receipt route back', { path: [...receipt.route].reverse().join(' <- ') })
 
-// 6. Replay and nonce reuse are rejected by the chain.
-try {
-  await connection.sendRawTransaction(Buffer.from(relayed.signedTx, 'base64'))
-  step('replay', { rejected: false })
-} catch (e) {
-  step('replay', { rejected: true, error: String(e.message).split('\n')[0].slice(0, 140) })
-}
-const second = buildGiftTx({ from: giver.publicKey.toBase58(), to: receiver.publicKey.toBase58(), token: skr, amountRaw: 1n, nonceAccount, nonceValue: nonceInfo.nonce, memo })
-second.sign([giver])
-try {
-  await connection.sendRawTransaction(second.serialize())
-  step('nonce reuse', { rejected: false })
-} catch (e) {
-  step('nonce reuse', { rejected: true, error: String(e.message).split('\n')[0].slice(0, 140) })
-}
-const bal = await connection.getTokenAccountBalance(
-  (await import('@solana/spl-token')).getAssociatedTokenAddressSync(new PublicKey(skr.devnetMint), receiver.publicKey),
+// 5. Replay and nonce reuse are rejected by the chain.
+await rejected('replay of the settled SOL envelope', Buffer.from(solPacket.signedTx, 'base64'))
+const reuse = buildGiftTx({
+  from: giver.publicKey.toBase58(),
+  to: receiver.publicKey.toBase58(),
+  token: passport.tokens.find((t) => t.symbol === 'SOL'),
+  amountRaw: 1000n,
+  nonceAccount: setup.nonceAccounts[0],
+  nonceValue: nonces[0].nonce,
+  memo: 'redpocket:v1 nonce-reuse-test',
+})
+reuse.sign([giver])
+await rejected('second gift signed with the already-used nonce value', reuse.serialize())
+
+const usdcAta = (await import('@solana/spl-token')).getAssociatedTokenAddressSync(
+  new PublicKey(passport.tokens.find((t) => t.symbol === 'USDC').devnetMint),
+  receiver.publicKey,
 )
-step('receiver balance', { SKR: bal.value.uiAmountString })
+step('receiver balances', {
+  SOL: (await connection.getBalance(receiver.publicKey)) / 1e9,
+  testUSDC: (await connection.getTokenAccountBalance(usdcAta)).value.uiAmountString,
+})
 out.finishedAt = new Date().toISOString()
 fs.mkdirSync('docs/evidence', { recursive: true })
-fs.writeFileSync('docs/evidence/e2e-devnet.json', JSON.stringify(out, (k, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
+fs.writeFileSync('docs/evidence/e2e-devnet.json', JSON.stringify(out, big, 2))
 console.log('wrote docs/evidence/e2e-devnet.json')

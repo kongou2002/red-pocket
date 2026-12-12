@@ -37,12 +37,28 @@ export async function onchainTokenPrices(mints) {
   return { prices: d.data?.attributes?.token_prices ?? {}, path: '/onchain/simple/networks/solana/token_price/{mints}' }
 }
 
-/** Deepest pool for a mainnet Solana token, from the token's top pools. */
+// Exit assets: a gift only counts as sellable into one of these (mainnet mints).
+export const EXIT_ASSETS = {
+  So11111111111111111111111111111111111111112: 'SOL',
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 'USDC',
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: 'USDT',
+}
+
+/**
+ * Deepest pool for a mainnet Solana token whose other side is a major exit asset (SOL/USDC/USDT).
+ * Without this filter, spoofed pools ("MONERO / SOL" reporting a $1.8B reserve) win a plain reserve sort.
+ */
 export async function deepestPool(mainnetMint) {
   const d = await cg(`/onchain/networks/solana/tokens/${mainnetMint}/pools?page=1`, 120)
-  const pools = (d.data ?? []).filter((p) => Number(p.attributes.reserve_in_usd) > 0)
+  const all = d.data ?? []
+  const pools = all.filter((p) => {
+    const b = p.relationships.base_token.data.id.slice(7)
+    const q = p.relationships.quote_token.data.id.slice(7)
+    const other = b === mainnetMint ? q : q === mainnetMint ? b : null
+    return other && other !== mainnetMint && EXIT_ASSETS[other] && Number(p.attributes.reserve_in_usd) > 0 && Number(p.attributes.volume_usd?.h24) > 0
+  })
   pools.sort((a, b) => Number(b.attributes.reserve_in_usd) - Number(a.attributes.reserve_in_usd))
-  return { pool: pools[0] ?? null, poolCount: d.data?.length ?? 0 }
+  return { pool: pools[0] ?? null, poolCount: all.length, eligible: pools.length }
 }
 
 /** Pool detail with per-side composition (token balances and per-side liquidity in USD). */

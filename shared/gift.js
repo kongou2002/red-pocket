@@ -34,14 +34,20 @@ export function snapshotHash(signedPassport) {
   return bytesToHex(sha256(enc.encode(signedPassport.body))).slice(0, 32)
 }
 
-/** "redpocket:v1 vnd=200000 rate=26086 snap=<hex> msg=<greeting>" */
-export function giftMemo({ vnd, usdcVnd, snap, msg }) {
+/** Token/USD price as committed in the memo: 8 significant digits, never exponent notation. */
+export function fmtRate(price) {
+  const s = String(Number(Number(price).toPrecision(8)))
+  return s.includes('e') ? Number(price).toFixed(12).replace(/0+$/, '') : s
+}
+
+/** "redpocket:v1 usd=10.00 rate=<token/USD> snap=<hex> msg=<greeting>" */
+export function giftMemo({ usd, rate, snap, msg }) {
   const clean = (msg ?? '').replace(/[^\x20-\x7E]/g, '').slice(0, 60)
-  return `redpocket:v1 vnd=${Math.round(vnd)} rate=${Math.round(usdcVnd)} snap=${snap}${clean ? ` msg=${clean}` : ''}`
+  return `redpocket:v1 usd=${Number(usd).toFixed(2)} rate=${fmtRate(rate)} snap=${snap}${clean ? ` msg=${clean}` : ''}`
 }
 export function parseGiftMemo(text) {
-  const m = /^redpocket:v1 vnd=(\d+) rate=(\d+) snap=([0-9a-f]{32})(?: msg=(.*))?$/.exec(text ?? '')
-  return m ? { vnd: Number(m[1]), rate: Number(m[2]), snap: m[3], msg: m[4] ?? '' } : null
+  const m = /^redpocket:v1 usd=(\d+\.\d{2}) rate=([0-9.]+) snap=([0-9a-f]{32})(?: msg=(.*))?$/.exec(text ?? '')
+  return m ? { usd: Number(m[1]), rateStr: m[2], rate: Number(m[2]), snap: m[3], msg: m[4] ?? '' } : null
 }
 
 /**
@@ -152,7 +158,7 @@ export function makePacket({ signedTx, priceSnapshot, from, to, symbol }) {
 
 /**
  * What every hop runs before storing or forwarding a packet. Forged or mismatched packets are dropped.
- * Returns the decoded gift so the hop can show it in its own fiat.
+ * Returns the decoded gift so the hop can show its USD value.
  */
 export function verifyPacket(packet, nowSec = Math.floor(Date.now() / 1000), pinned = undefined) {
   const errors = []
@@ -168,8 +174,9 @@ export function verifyPacket(packet, nowSec = Math.floor(Date.now() / 1000), pin
   if (!snap.ok) errors.push(`price snapshot: ${snap.error}`)
   if (snap.ok && gift?.memo) {
     if (snapshotHash(packet.priceSnapshot) !== gift.memo.snap) errors.push('price snapshot does not match the on-chain memo commitment')
-    const usdcVnd = snap.passport.fx.vnd
-    if (Math.abs(Math.round(usdcVnd) - gift.memo.rate) > 1) errors.push('memo rate does not match the snapshot')
+    const entry = snap.passport.tokens.find((t) => t.devnetMint === gift.transfer?.mint)
+    if (!entry) errors.push('snapshot does not price the gifted token')
+    else if (fmtRate(entry.priceUsd) !== gift.memo.rateStr) errors.push('memo rate does not match the snapshot')
   }
   let latest = null
   if (packet.latestQuote) {
@@ -183,16 +190,13 @@ export function verifyPacket(packet, nowSec = Math.floor(Date.now() / 1000), pin
   return { ok: fatal.length === 0, errors, gift, snapshot: snap.ok ? snap.passport : null, latest }
 }
 
-/** Value of a gift in every fiat of a passport, using the token entry for its devnet mint. */
+/** USD value of a gift from a passport, using the token entry for its devnet mint. */
 export function giftValue(gift, passport) {
   if (!gift?.transfer || !passport) return null
   const entry = passport.tokens.find((t) => t.devnetMint === gift.transfer.mint)
   if (!entry || !(entry.priceUsd > 0)) return null
   const amount = Number(gift.transfer.amountRaw) / 10 ** entry.decimals
-  const usd = amount * entry.priceUsd
-  const fiat = {}
-  for (const [c, r] of Object.entries(passport.fx)) fiat[c] = usd * r
-  return { symbol: entry.symbol, amount, usd, fiat, fetchedAt: passport.fetchedAt, entry }
+  return { symbol: entry.symbol, amount, usd: amount * entry.priceUsd, fetchedAt: passport.fetchedAt, entry }
 }
 
 export { toB64, fromB64 }

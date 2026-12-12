@@ -6,7 +6,7 @@ import { PublicKey } from '@solana/web3.js'
 import { callLog } from './coingecko.mjs'
 import { DATA_DIR, GIFT_TOKENS, PORT, SETUP } from './config.mjs'
 import { getPassport } from './passport.mjs'
-import { buildSetupTx, connection, createNonceAccounts, mintMirrors, venue } from './solana.mjs'
+import { buildSetupTx, connection, createNonceAccounts, venue } from './solana.mjs'
 
 fs.mkdirSync(DATA_DIR, { recursive: true })
 const setupLog = path.join(DATA_DIR, 'setups.jsonl')
@@ -40,8 +40,8 @@ const routes = {
 
   'GET /api/passport': async () => getPassport(),
 
-  // Offline readiness for a giver: durable nonces (authority = wallet), a mirror-token grant,
-  // and a setup transaction the wallet signs through MWA (test-USDC faucet + fee grant).
+  // Offline readiness for a giver: durable nonces (authority = wallet) and a setup transaction the
+  // wallet signs through MWA (test-USDC faucet + a devnet SOL grant for gifts and fees).
   'POST /api/setup': async (req) => {
     const { wallet, nonces } = await readJson(req)
     const owner = new PublicKey(wallet) // throws on a bad address
@@ -52,25 +52,14 @@ const routes = {
     }
     lastSetup.set(key, now)
     const count = Math.min(Math.max(Number(nonces) || SETUP.nonceAccounts, 1), 5)
-    const signed = await getPassport()
-    const passport = JSON.parse(signed.body)
-    const grants = passport.tokens
-      .filter((t) => t.kind === 'spl' && t.priceUsd > 0)
-      .map((t) => ({
-        symbol: t.symbol,
-        devnetMint: t.devnetMint,
-        decimals: t.decimals,
-        raw: BigInt(Math.floor((SETUP.mirrorGrantUsd / t.priceUsd) * 10 ** t.decimals)).toString(),
-      }))
-    const [n, mirrorSignature] = await Promise.all([createNonceAccounts(key, count), mintMirrors(key, grants)])
-    const setup = await buildSetupTx(key, SETUP.gasLamports)
+    const [signed, n] = await Promise.all([getPassport(), createNonceAccounts(key, count)])
+    const setup = await buildSetupTx(key, SETUP.solGrantLamports)
     const record = {
       at: new Date().toISOString(),
       wallet: key,
       nonceAccounts: n.accounts,
       nonceSignature: n.signature,
-      mirrorSignature,
-      grants: grants.map((g) => ({ symbol: g.symbol, raw: g.raw })),
+      solGrant: SETUP.solGrantLamports / 1e9,
     }
     fs.appendFileSync(setupLog, JSON.stringify(record) + '\n')
     return {

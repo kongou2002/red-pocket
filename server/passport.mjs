@@ -1,7 +1,7 @@
-// Builds and signs the "price passport": a CoinGecko snapshot phones can carry and verify offline.
+// Builds and signs the "price passport": a USD CoinGecko snapshot phones carry and verify offline.
 import { ed25519 } from '@noble/curves/ed25519'
 import { basePrices, deepestPool, onchainTokenPrices, poolWithComposition } from './coingecko.mjs'
-import { FIATS, GIFT_TOKENS, PASSPORT_KEYPAIR, PASSPORT_PUBKEY } from './config.mjs'
+import { GIFT_TOKENS, PASSPORT_KEYPAIR, PASSPORT_PUBKEY } from './config.mjs'
 import { loadKeypair } from './solana.mjs'
 
 let signer
@@ -17,19 +17,21 @@ function passportKey() {
 
 const n = (v) => (v == null ? null : Number(v))
 
-async function splEntry(token, onchainPrice) {
-  const { pool, poolCount } = await deepestPool(token.mainnetMint)
+async function tokenEntry(token, simple, onchain) {
+  const s = simple[token.coingeckoId]
   const base = {
     symbol: token.symbol,
     name: token.name,
-    kind: 'spl',
+    coingeckoId: token.coingeckoId,
     mainnetMint: token.mainnetMint,
     devnetMint: token.devnetMint,
     decimals: token.decimals,
-    priceUsd: onchainPrice,
-    poolsSeen: poolCount,
+    priceUsd: s.usd, // what sets the gift amount at signing
+    lastUpdatedAt: s.last_updated_at,
+    onchainPriceUsd: n(onchain[token.mainnetMint]), // cross-check from onchain DEX data
   }
-  if (!pool) return { ...base, poolAddress: null, exitSideLiquidityUsd: 0, giftSideBalance: 0 }
+  const { pool, poolCount } = await deepestPool(token.mainnetMint)
+  if (!pool) return { ...base, poolAddress: null, exitSideLiquidityUsd: 0, giftSideBalance: 0, poolsSeen: poolCount }
   const d = await poolWithComposition(pool.attributes.address)
   const a = d.attributes
   const isBase = d.relationships.base_token.data.id === `solana_${token.mainnetMint}`
@@ -37,8 +39,7 @@ async function splEntry(token, onchainPrice) {
   const exit = isBase ? 'quote' : 'base'
   return {
     ...base,
-    priceUsd: onchainPrice ?? n(a[`${gift}_token_price_usd`]),
-    poolPriceUsd: n(a[`${gift}_token_price_usd`]),
+    poolsSeen: poolCount,
     poolAddress: a.address,
     poolName: a.name,
     dex: d.relationships.dex?.data?.id ?? null,
@@ -59,34 +60,13 @@ let latest = null
 /** Returns a signed passport, rebuilt at most once a minute. */
 export async function getPassport() {
   if (latest && Date.now() / 1000 - latest.fetchedAt < 60) return latest.signed
-  const spl = GIFT_TOKENS.filter((t) => t.kind === 'spl')
-  const [{ data: simple, path: simplePath }, { prices, path: onchainPath }] = await Promise.all([
-    basePrices(FIATS),
-    onchainTokenPrices(spl.map((t) => t.mainnetMint)),
+  const [{ data: simple, path: simplePath }, { prices: onchain, path: onchainPath }] = await Promise.all([
+    basePrices(['usd']),
+    onchainTokenPrices(GIFT_TOKENS.map((t) => t.mainnetMint)),
   ])
-  const usdc = simple['usd-coin']
-  const fx = {}
-  for (const c of FIATS) fx[c] = usdc[c] / usdc.usd // units of fiat per 1 USD, via USDC
-  const tokens = []
-  for (const t of GIFT_TOKENS) {
-    if (t.kind === 'base') {
-      const s = simple[t.coingeckoId]
-      tokens.push({
-        symbol: t.symbol,
-        name: t.name,
-        kind: 'base',
-        devnetMint: t.devnetMint,
-        decimals: t.decimals,
-        coingeckoId: t.coingeckoId,
-        priceUsd: s.usd,
-        fiat: Object.fromEntries(FIATS.map((c) => [c, s[c]])),
-        lastUpdatedAt: s.last_updated_at,
-      })
-    }
-  }
-  const splEntries = await Promise.all(spl.map((t) => splEntry(t, n(prices[t.mainnetMint]))))
-  tokens.push(...splEntries)
+  const tokens = await Promise.all(GIFT_TOKENS.map((t) => tokenEntry(t, simple, onchain)))
   const fetchedAt = Math.floor(Date.now() / 1000)
+  const fx = { usd: 1 }
   const body = {
     v: 1,
     issuer: 'red-pocket-proxy',
@@ -102,9 +82,17 @@ export async function getPassport() {
       '/onchain/networks/solana/pools/{pool}?include_composition=true',
     ],
   }
-  const bodyStr = JSON.stringify(body)
-  const sig = ed25519.sign(new TextEncoder().encode(bodyStr), passportKey().secretKey.slice(0, 32))
-  const signed = { body: bodyStr, sig: Buffer.from(sig).toString('base64'), signer: PASSPORT_PUBKEY }
+  const signed = signBody(body)
+  // Compact per-token snapshots: what a gift packet carries (one token), well under 1 KB.
+  signed.minis = Object.fromEntries(
+    tokens.map((t) => [t.symbol, signBody({ v: 1, kind: 'mini', issuer: body.issuer, source: body.source, fetchedAt, fx, tokens: [t] })]),
+  )
   latest = { fetchedAt, signed }
   return signed
+}
+
+function signBody(body) {
+  const bodyStr = JSON.stringify(body)
+  const sig = ed25519.sign(new TextEncoder().encode(bodyStr), passportKey().secretKey.slice(0, 32))
+  return { body: bodyStr, sig: Buffer.from(sig).toString('base64'), signer: PASSPORT_PUBKEY }
 }
