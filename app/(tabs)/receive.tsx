@@ -1,18 +1,19 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Pressable, Switch, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import QRCode from 'react-qr-code'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { Btn, C, Card, H, HopPath, Screen, T, short } from '@/components/rp'
-import { setReceiving, useEngine } from '@/lib/engine'
+import { addressOf, setReceiving, useEngine } from '@/lib/engine'
 
 export default function ReceiveScreen() {
   const { account, connect } = useMobileWallet()
   const receiving = useEngine((s) => s.receiving)
   const me = useEngine((s) => s.me)
-  const inbox = useEngine((s) => Object.values(s.packets).filter((r) => r.role === 'receiver').sort((a, b) => b.firstSeen - a.firstSeen))
-  const wallet = account?.address.toBase58()
+  const packets = useEngine((s) => s.packets)
+  const inbox = useMemo(() => Object.values(packets).filter((r) => r.role === 'receiver').sort((a, b) => b.firstSeen - a.firstSeen), [packets])
+  const wallet = addressOf(account)
   const link = wallet ? `redpocket://to?w=${wallet}&n=${encodeURIComponent(me.name)}` : ''
 
   return (

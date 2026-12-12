@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -12,7 +12,8 @@ export default function MeshScreen() {
   const peers = useEngine((s) => s.peers)
   const online = useEngine((s) => s.online)
   const passport = useEngine((s) => s.passport)
-  const packets = useEngine((s) => Object.values(s.packets).sort((a, b) => b.firstSeen - a.firstSeen))
+  const packetMap = useEngine((s) => s.packets)
+  const packets = useMemo(() => Object.values(packetMap).sort((a, b) => b.firstSeen - a.firstSeen), [packetMap])
   const logLines = useEngine((s) => s.log)
 
   return (

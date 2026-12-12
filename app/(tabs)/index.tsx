@@ -1,21 +1,22 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { GiftComposer, OfflineKit, useGiftDraft, useSignAndHand } from '@/components/give-form'
 import { Btn, C, Card, H, HopPath, Screen, T, short } from '@/components/rp'
-import { readyNonce, useEngine } from '@/lib/engine'
+import { addressOf, readyNonce, useEngine } from '@/lib/engine'
 
 export default function GiveScreen() {
   const { account, connect } = useMobileWallet()
   const draft = useGiftDraft()
   const peers = useEngine((s) => s.peers)
-  const sent = useEngine((s) => Object.values(s.packets).filter((r) => r.role === 'giver').sort((a, b) => b.firstSeen - a.firstSeen))
+  const packets = useEngine((s) => s.packets)
+  const sent = useMemo(() => Object.values(packets).filter((r) => r.role === 'giver').sort((a, b) => b.firstSeen - a.firstSeen), [packets])
   const signAndHand = useSignAndHand()
   const [busyPeer, setBusyPeer] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const receivers = peers.filter((p) => p.receiving && p.wallet && p.wallet !== account?.address.toBase58())
+  const receivers = peers.filter((p) => p.receiving && p.wallet && p.wallet !== addressOf(account))
   const canGive = !!account && draft.ok && !!readyNonce()
 
   const drop = async (peer: (typeof receivers)[number]) => {

@@ -6,7 +6,7 @@ import { VersionedTransaction } from '@solana/web3.js'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import * as Haptics from 'expo-haptics'
 import { checkEnvelope, formatAge } from '@/shared/policy'
-import { buildGift, finishSetup, getState, handOver, readyNonce, requestSetup, useEngine, type Packet } from '@/lib/engine'
+import { addressOf, buildGift, finishSetup, getState, handOver, readyNonce, requestSetup, useEngine, type Packet } from '@/lib/engine'
 import { Attribution, Btn, C, Card, Check, Chip, H, T, ago, fmtAmount, fmtUsd, useTick } from './rp'
 
 export const USD_PRESETS = [2, 5, 10, 20]
@@ -165,10 +165,10 @@ export function OfflineKit() {
     setBusy(true)
     try {
       const acct = account ?? (await connect())
-      const wallet = acct.address.toBase58()
+      const wallet = addressOf(acct)!
       const data = await requestSetup(wallet)
       const tx = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(data.setupTx, 'base64')))
-      const [signed] = (await signTransactions([tx])) as VersionedTransaction[]
+      const [signed] = await signTransactions([tx])
       await finishSetup(signed, data)
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
     } catch (e: any) {

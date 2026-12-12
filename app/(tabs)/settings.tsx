@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { TextInput, View } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { Btn, C, Card, Chip, H, Screen, T, short } from '@/components/rp'
-import { fetchPassport, rename, resetLocalData, updateSettings, useEngine } from '@/lib/engine'
+import { addressOf, fetchPassport, rename, resetLocalData, updateSettings, useEngine } from '@/lib/engine'
 import { PASSPORT_PUBKEY } from '@/shared/tokens'
 
 const input = { borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, color: C.ink, backgroundColor: C.paper }
@@ -18,7 +18,7 @@ export default function SettingsScreen() {
     <Screen title="Settings" subtitle="Devnet only. No keys live in this app.">
       <Card>
         <H>Wallet (Mobile Wallet Adapter)</H>
-        <T small muted>{account ? account.address.toBase58() : 'Not connected'}</T>
+        <T small muted>{account ? addressOf(account) : 'Not connected'}</T>
         {account ? <Btn title="Disconnect" kind="ghost" onPress={() => disconnect()} /> : <Btn title="Connect wallet" onPress={() => connect()} />}
       </Card>
       <Card>

@@ -1,0 +1,19 @@
+RED POCKET SIMULATED RADIO (not real Bluetooth/Nearby)
+Topology: lan <-> bao, bao <-> chi
+Peers: Bao, Lan, Chi
+
+20:14:05 Bao -> Lan: receipt
+20:14:05 Chi -> Bao: receipt
+20:14:03 Chi -> Bao: hello
+20:14:01 Chi -> Bao: hello
+20:14:00 Bao -> Chi: packet
+20:14:00 Lan -> Bao: hello
+20:14:00 Bao -> Chi: hello
+20:14:00 Bao -> Lan: hello
+20:14:00 Chi joined
+20:13:58 Lan -> Bao: hello
+20:13:58 Bao -> Lan: hello
+20:13:58 Lan joined
+20:13:58 Bao joined
+20:13:53 Chi left
+20:13:53 Chi joined

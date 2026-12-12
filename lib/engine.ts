@@ -295,10 +295,12 @@ export async function requestSetup(wallet: string) {
   return data as { setupTx: string; nonceAccounts: string[]; nonceSignature: string; mirrorSignature: string; passport: Signed; lastValidBlockHeight: number }
 }
 
-export async function finishSetup(signed: VersionedTransaction, data: Awaited<ReturnType<typeof requestSetup>>) {
+export async function finishSetup(signed: { serialize(): Uint8Array }, data: Awaited<ReturnType<typeof requestSetup>>) {
+  // MWA may hand back a legacy Transaction or a VersionedTransaction; the blockhash is the one we were given.
+  const blockhash = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(data.setupTx, 'base64'))).message.recentBlockhash
   const sig = await connection.sendRawTransaction(signed.serialize())
   await connection.confirmTransaction(
-    { signature: sig, blockhash: signed.message.recentBlockhash, lastValidBlockHeight: data.lastValidBlockHeight },
+    { signature: sig, blockhash, lastValidBlockHeight: data.lastValidBlockHeight },
     'confirmed',
   )
   const fresh = data.nonceAccounts.map((account) => ({ account, value: null, state: 'ready' as const }))
@@ -609,4 +611,17 @@ export function tokenAta(owner: string, mint: string) {
 
 export function resetLocalData() {
   set({ packets: {}, log: [], nonces: [], balances: {}, passport: null })
+}
+
+/** Base58 address of an MWA account; cached authorizations may hold a string or a PublicKey. */
+export function addressOf(account: { address?: unknown; publicKey?: unknown } | null | undefined): string | null {
+  const a: any = account?.address ?? account?.publicKey
+  if (!a) return null
+  if (typeof a === 'string') return a
+  if (typeof a.toBase58 === 'function') return a.toBase58()
+  try {
+    return new PublicKey(a).toBase58()
+  } catch {
+    return null
+  }
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { router, useLocalSearchParams } from 'expo-router'
+import { Redirect, router, useLocalSearchParams } from 'expo-router'
 import { Btn, Screen, T } from '@/components/rp'
 import { acceptLink, getState } from '@/lib/engine'
 
@@ -7,20 +7,27 @@ import { acceptLink, getState } from '@/lib/engine'
 export default function OpenLink() {
   const { p } = useLocalSearchParams<{ p?: string }>()
   const [err, setErr] = useState<string | null>(null)
+  const [id, setId] = useState<string | null>(null)
   useEffect(() => {
+    let t: ReturnType<typeof setTimeout>
     const go = () => {
-      if (!getState().ready) return setTimeout(go, 200)
+      if (!getState().ready) {
+        t = setTimeout(go, 200)
+        return
+      }
       try {
         if (!p) throw new Error('No envelope in this link')
         const res = acceptLink(p)
         if (!res.ok) throw new Error(res.error)
-        router.replace(`/envelope/${res.id}`)
+        setId(res.id)
       } catch (e: any) {
         setErr(e?.message ?? String(e))
       }
     }
     go()
+    return () => clearTimeout(t)
   }, [p])
+  if (id) return <Redirect href={`/envelope/${id}`} />
   return (
     <Screen title="Opening envelope">
       <T>{err ?? 'Verifying the signed transaction and CoinGecko snapshot…'}</T>

@@ -44,8 +44,9 @@ export class SimTransport implements Transport {
     const ws = new WebSocket(u)
     this.ws = ws
     this.statusCb('connecting')
-    ws.onopen = () => this.statusCb('linked')
+    ws.onopen = () => this.ws === ws && this.statusCb('linked')
     ws.onmessage = (ev) => {
+      if (this.ws !== ws) return
       try {
         const msg = JSON.parse(String(ev.data))
         if (msg.sys === 'neighbours') this.nbCb(msg.peers)
@@ -53,6 +54,8 @@ export class SimTransport implements Transport {
       } catch {}
     }
     ws.onclose = () => {
+      // A replaced or stopped socket must not touch the state owned by its successor.
+      if (this.ws !== ws || this.stopped) return
       this.nbCb([])
       this.statusCb('no hub')
       if (!this.stopped) this.retry = setTimeout(() => this.connect(), 3000)
@@ -62,8 +65,12 @@ export class SimTransport implements Transport {
   stop() {
     this.stopped = true
     if (this.retry) clearTimeout(this.retry)
-    this.ws?.close()
+    const ws = this.ws
     this.ws = null
+    if (ws) {
+      ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null
+      ws.close()
+    }
   }
   send(to: string, body: any) {
     if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ to, body }))

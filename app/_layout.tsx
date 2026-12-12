@@ -7,14 +7,14 @@ import { useEffect } from 'react'
 import { View } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { AppProviders } from '@/components/app-providers'
-import { boot, setWallet } from '@/lib/engine'
+import { addressOf, boot, setWallet } from '@/lib/engine'
 import { C } from '@/components/rp'
 
 SplashScreen.preventAutoHideAsync()
 
 function WalletBridge() {
   const { account } = useMobileWallet()
-  const address = account?.address?.toBase58() ?? null
+  const address = addressOf(account)
   useEffect(() => {
     setWallet(address)
   }, [address])
