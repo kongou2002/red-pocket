@@ -1,27 +1,34 @@
-// redpocket-api: CoinGecko proxy (key stays here) that signs USD price passports, plus devnet setup sponsorship
-// (durable nonce accounts + a setup transaction the giver signs through MWA). Stdlib net/http, env-configured.
+// redpocket-api: CoinGecko proxy (key stays here) that signs USD price passports, a JSON-RPC proxy for the app
+// (reads + already-signed Red Pocket transactions, validated and rate-limited) for mainnet and devnet, and a
+// devnet-only test faucet. On mainnet the API holds no funds and signs nothing on chain.
 //
 //	COINGECKO_PRO_API_KEY  required, never logged
 //	PASSPORT_KEYPAIR       ed25519 signing key (Solana keypair JSON); its public key is pinned in the app
-//	VENUE_KEYPAIR          devnet fee payer for setup sponsorship
-//	SOLANA_RPC_URL         default https://api.devnet.solana.com
-//	PORT                   default 8790 (or LISTEN_ADDR, e.g. 127.0.0.1:8790 behind Caddy)
+//	MAINNET_RPC_URL        mainnet-beta RPC (may contain a provider key; it stays on the server). Empty = mainnet off
+//	DEVNET_RPC_URL         default https://api.devnet.solana.com (SOLANA_RPC_URL is accepted as a fallback)
+//	VENUE_KEYPAIR          DEVNET ONLY: funds the test-SOL grant / test-USDC faucet. Optional; never used on mainnet
+//	RPC_READS_PER_MIN      per client IP, default 300
+//	RELAY_SENDS_PER_MIN    per client IP, default 20
+//	PORT / LISTEN_ADDR     default :8790 (LISTEN_ADDR e.g. 127.0.0.1:8790 behind Caddy)
 //	PATH_PREFIX            optional, e.g. /redpocket when served at https://host/redpocket
-//	DATA_DIR               where setups.jsonl is appended (default ./data)
+//	DATA_DIR               where devnet-funding.jsonl is appended (default ./data)
 //	ENV_FILE               optional .env file to load first (default ../.env when present)
 package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,15 +38,17 @@ import (
 
 	"redpocket/backend/internal/coingecko"
 	"redpocket/backend/internal/passport"
+	"redpocket/backend/internal/relay"
 	"redpocket/backend/internal/venue"
 )
 
 const (
-	defaultNonces   = 3
-	solGrant        = 400_000_000 // 0.4 devnet SOL: gift budget + fees + recipient token-account rent
-	setupCooldown   = 120 * time.Second
-	maxBody         = 64 << 10
-	devnetRPCURL    = "https://api.devnet.solana.com"
+	devnetGrant   = 400_000_000 // 0.4 devnet SOL: test gifts + wallet-paid nonce rent + fees
+	fundCooldown  = 120 * time.Second
+	maxBody       = 64 << 10
+	devnetRPCURL  = "https://api.devnet.solana.com"
+	clusterMain   = "mainnet-beta"
+	clusterDevnet = "devnet"
 )
 
 type httpError struct {
@@ -52,10 +61,14 @@ func (e httpError) Error() string { return e.msg }
 type server struct {
 	issuer   *passport.Issuer
 	cg       *coingecko.Client
-	venue    *venue.Venue
+	rpcURLs  map[string]string // cluster -> upstream JSON-RPC URL (never sent to clients)
+	venue    *venue.Venue      // devnet only, may be nil
 	dataDir  string
+	reads    *relay.Limiter
+	sends    *relay.Limiter
+	upstream *http.Client
 	mu       sync.Mutex
-	lastSeen map[string]time.Time
+	lastFund map[string]time.Time
 }
 
 func main() {
@@ -68,17 +81,26 @@ func main() {
 	if err != nil {
 		log.Fatalf("passport key: %v", err)
 	}
-	vk, err := venue.LoadKeypair(env("VENUE_KEYPAIR", "../.keys/venue.json"))
-	if err != nil {
-		log.Fatalf("venue key: %v", err)
-	}
 	cg := coingecko.New(key)
 	s := &server{
 		issuer:   &passport.Issuer{CG: cg, Key: ed25519.NewKeyFromSeed(pk[:32]), Now: time.Now},
 		cg:       cg,
-		venue:    &venue.Venue{Key: vk, RPC: rpc.New(env("SOLANA_RPC_URL", devnetRPCURL))},
+		rpcURLs:  map[string]string{clusterDevnet: env("DEVNET_RPC_URL", env("SOLANA_RPC_URL", devnetRPCURL))},
 		dataDir:  env("DATA_DIR", "data"),
-		lastSeen: map[string]time.Time{},
+		reads:    relay.NewLimiter(envInt("RPC_READS_PER_MIN", 300), time.Minute),
+		sends:    relay.NewLimiter(envInt("RELAY_SENDS_PER_MIN", 20), time.Minute),
+		upstream: &http.Client{Timeout: 30 * time.Second},
+		lastFund: map[string]time.Time{},
+	}
+	if u := os.Getenv("MAINNET_RPC_URL"); u != "" {
+		s.rpcURLs[clusterMain] = u
+	}
+	if path := os.Getenv("VENUE_KEYPAIR"); path != "" {
+		vk, err := venue.LoadKeypair(path)
+		if err != nil {
+			log.Fatalf("venue key (devnet faucet): %v", err)
+		}
+		s.venue = &venue.Venue{Key: vk, RPC: rpc.New(s.rpcURLs[clusterDevnet])}
 	}
 	if err := os.MkdirAll(s.dataDir, 0o755); err != nil {
 		log.Fatal(err)
@@ -87,14 +109,16 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.json(s.health))
 	mux.HandleFunc("GET /api/passport", s.json(func(r *http.Request) (any, error) { return s.issuer.Get(r.Context()) }))
-	mux.HandleFunc("POST /api/setup", s.json(s.setup))
 	mux.HandleFunc("GET /api/tokens", s.json(func(*http.Request) (any, error) { return map[string]any{"tokens": passport.GiftTokens}, nil }))
+	mux.HandleFunc("POST /api/rpc/{cluster}", s.rpcProxy)
+	mux.HandleFunc("POST /api/devnet/fund", s.json(s.devnetFund))
 	var h http.Handler = mux
 	if prefix != "" {
 		h = stripPrefix(prefix, mux)
 	}
 	addr := env("LISTEN_ADDR", ":"+env("PORT", "8790"))
-	log.Printf("redpocket-api on %s%s (venue %s, passport signer %s)", addr, prefix, s.venue.Pubkey(), s.issuer.Pubkey())
+	_, mainnet := s.rpcURLs[clusterMain]
+	log.Printf("redpocket-api on %s%s (passport signer %s, mainnet rpc %v, devnet faucet %v)", addr, prefix, s.issuer.Pubkey(), mainnet, s.venue != nil)
 	srv := &http.Server{Addr: addr, Handler: cors(logged(h)), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -112,52 +136,166 @@ func stripPrefix(prefix string, next http.Handler) http.Handler {
 	})
 }
 
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("content-type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
 func (s *server) json(fn func(*http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 		defer cancel()
 		body, err := fn(r.WithContext(ctx))
-		status := http.StatusOK
 		if err != nil {
-			status = http.StatusInternalServerError
+			status := http.StatusInternalServerError
 			var he httpError
 			if errors.As(err, &he) {
 				status = he.status
 			}
-			body = map[string]string{"error": err.Error()}
+			writeJSON(w, status, map[string]string{"error": err.Error()})
+			return
 		}
-		w.Header().Set("content-type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(body)
+		writeJSON(w, http.StatusOK, body)
 	}
 }
 
 func (s *server) health(r *http.Request) (any, error) {
-	bal, err := s.venue.Balance(r.Context())
+	clusters := []string{}
+	for c := range s.rpcURLs {
+		clusters = append(clusters, c)
+	}
+	out := map[string]any{
+		"ok":             true,
+		"passportSigner": s.issuer.Pubkey(),
+		"clusters":       clusters,
+		"mainnetFunds":   "none: the API never signs or pays on mainnet",
+		"coingeckoCalls": s.cg.Calls(),
+	}
+	if s.venue != nil {
+		bal, err := s.venue.Balance(r.Context())
+		out["devnetFaucet"] = map[string]any{"venue": s.venue.Pubkey().String(), "sol": bal, "err": errString(err)}
+	}
+	return out, nil
+}
+
+func errString(err error) any {
+	if err == nil {
+		return nil
+	}
+	return err.Error()
+}
+
+type rpcRequest struct {
+	JSONRPC string            `json:"jsonrpc"`
+	ID      json.RawMessage   `json:"id"`
+	Method  string            `json:"method"`
+	Params  []json.RawMessage `json:"params"`
+}
+
+func rpcError(w http.ResponseWriter, status int, id json.RawMessage, code int, msg string) {
+	if len(id) == 0 {
+		id = json.RawMessage("null")
+	}
+	writeJSON(w, status, map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": msg}})
+}
+
+// rpcProxy forwards allow-listed reads and validated Red Pocket transactions to the cluster's upstream RPC, so the
+// app ships no RPC key. Batches, writes other than sendTransaction, and non-Red Pocket transactions are refused.
+func (s *server) rpcProxy(w http.ResponseWriter, r *http.Request) {
+	cluster := r.PathValue("cluster")
+	upstream, ok := s.rpcURLs[cluster]
+	if !ok {
+		rpcError(w, http.StatusServiceUnavailable, nil, -32001, fmt.Sprintf("cluster %q is not enabled on this API", cluster))
+		return
+	}
+	ip := relay.ClientIP(r)
+	if !s.reads.Allow(ip) {
+		rpcError(w, http.StatusTooManyRequests, nil, -32005, "rate limited")
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
-		return nil, err
+		rpcError(w, http.StatusRequestEntityTooLarge, nil, -32600, "request too large")
+		return
 	}
-	calls := s.cg.Calls()
-	if len(calls) > 10 {
-		calls = calls[:10]
+	var req rpcRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		rpcError(w, http.StatusBadRequest, nil, -32600, "expected one JSON-RPC request (batches are not supported)")
+		return
 	}
-	return map[string]any{"ok": true, "venue": s.venue.Pubkey().String(), "venueSol": bal, "passportSigner": s.issuer.Pubkey(), "coingeckoCalls": calls}, nil
+	switch {
+	case req.Method == "sendTransaction":
+		if !s.sends.Allow(ip) {
+			rpcError(w, http.StatusTooManyRequests, req.ID, -32005, "relay rate limited")
+			return
+		}
+		var tx string
+		if len(req.Params) == 0 || json.Unmarshal(req.Params[0], &tx) != nil {
+			rpcError(w, http.StatusBadRequest, req.ID, -32602, "missing transaction")
+			return
+		}
+		var opts struct {
+			Encoding string `json:"encoding"`
+		}
+		if len(req.Params) > 1 {
+			_ = json.Unmarshal(req.Params[1], &opts)
+		}
+		if opts.Encoding != "base64" {
+			rpcError(w, http.StatusBadRequest, req.ID, -32602, "sendTransaction must use base64 encoding")
+			return
+		}
+		var extra []solana.PublicKey
+		if cluster == clusterDevnet {
+			extra = append(extra, venue.FaucetProgram) // devnet test-USDC faucet; never allowed on mainnet
+		}
+		if _, err := relay.ValidateTx(tx, extra...); err != nil {
+			rpcError(w, http.StatusBadRequest, req.ID, -32602, "relay refused: "+err.Error())
+			return
+		}
+	case relay.ReadMethods[req.Method]:
+	default:
+		rpcError(w, http.StatusForbidden, req.ID, -32601, fmt.Sprintf("method %q is not proxied", req.Method))
+		return
+	}
+	// Forward a re-encoded request, not the client's bytes, so duplicate keys or extra fields cannot smuggle a
+	// different method past the checks above.
+	if len(req.ID) == 0 {
+		req.ID = json.RawMessage("1")
+	}
+	if req.Params == nil {
+		req.Params = []json.RawMessage{}
+	}
+	clean, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": req.ID, "method": req.Method, "params": req.Params})
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	up, _ := http.NewRequestWithContext(ctx, http.MethodPost, upstream, bytes.NewReader(clean))
+	up.Header.Set("content-type", "application/json")
+	res, err := s.upstream.Do(up)
+	if err != nil {
+		rpcError(w, http.StatusBadGateway, req.ID, -32002, "upstream RPC unreachable")
+		return
+	}
+	defer res.Body.Close()
+	w.Header().Set("content-type", "application/json")
+	w.WriteHeader(res.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(res.Body, 8<<20))
 }
 
-type setupRecord struct {
-	At             string   `json:"at"`
-	Wallet         string   `json:"wallet"`
-	NonceAccounts  []string `json:"nonceAccounts"`
-	NonceSignature string   `json:"nonceSignature"`
-	SolGrant       float64  `json:"solGrant"`
+type fundRecord struct {
+	At       string  `json:"at"`
+	Wallet   string  `json:"wallet"`
+	SolGrant float64 `json:"solGrant"`
 }
 
-// setup: offline readiness for a giver. Durable nonces (authority = wallet) and a setup transaction the wallet
-// signs through MWA (test-USDC faucet + a devnet SOL grant for gifts and fees).
-func (s *server) setup(r *http.Request) (any, error) {
+// devnetFund returns a venue-signed devnet transaction (test-SOL grant + test-USDC faucet) for the wallet to co-sign.
+// Devnet only; there is no equivalent on mainnet.
+func (s *server) devnetFund(r *http.Request) (any, error) {
+	if s.venue == nil {
+		return nil, httpError{503, "devnet faucet is not configured on this API"}
+	}
 	var in struct {
 		Wallet string `json:"wallet"`
-		Nonces int    `json:"nonces"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBody)).Decode(&in); err != nil {
 		return nil, httpError{400, "bad JSON body"}
@@ -167,50 +305,28 @@ func (s *server) setup(r *http.Request) (any, error) {
 		return nil, httpError{400, "invalid wallet address"}
 	}
 	s.mu.Lock()
-	if time.Since(s.lastSeen[owner.String()]) < setupCooldown {
+	if time.Since(s.lastFund[owner.String()]) < fundCooldown {
 		s.mu.Unlock()
-		return nil, httpError{429, "Setup was just done for this wallet; try again in a minute"}
+		return nil, httpError{429, "Test funds were just sent to this wallet; try again in a minute"}
 	}
-	s.lastSeen[owner.String()] = time.Now()
+	s.lastFund[owner.String()] = time.Now()
 	s.mu.Unlock()
-	count := in.Nonces
-	if count <= 0 {
-		count = defaultNonces
-	}
-	count = min(max(count, 1), 5)
-
-	ctx := r.Context()
-	var signed *passport.Signed
-	var perr error
-	done := make(chan struct{})
-	go func() { signed, perr = s.issuer.Get(ctx); close(done) }()
-	nonceSig, accounts, err := s.venue.CreateNonceAccounts(ctx, owner, count)
-	<-done
+	tx, err := s.venue.BuildDevnetFundTx(r.Context(), owner, devnetGrant)
 	if err != nil {
-		return nil, fmt.Errorf("nonce accounts: %w", err)
+		return nil, fmt.Errorf("devnet fund tx: %w", err)
 	}
-	if perr != nil {
-		return nil, fmt.Errorf("passport: %w", perr)
-	}
-	setupTx, err := s.venue.BuildSetupTx(ctx, owner, solGrant)
-	if err != nil {
-		return nil, fmt.Errorf("setup tx: %w", err)
-	}
-	rec := setupRecord{At: time.Now().UTC().Format(time.RFC3339Nano), Wallet: owner.String(), NonceAccounts: accounts, NonceSignature: nonceSig, SolGrant: solGrant / 1e9}
-	if f, err := os.OpenFile(filepath.Join(s.dataDir, "setups.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+	rec := fundRecord{At: time.Now().UTC().Format(time.RFC3339Nano), Wallet: owner.String(), SolGrant: devnetGrant / 1e9}
+	if f, err := os.OpenFile(filepath.Join(s.dataDir, "devnet-funding.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 		_ = json.NewEncoder(f).Encode(rec)
 		f.Close()
 	}
-	return map[string]any{
-		"at": rec.At, "wallet": rec.Wallet, "nonceAccounts": rec.NonceAccounts, "nonceSignature": rec.NonceSignature, "solGrant": rec.SolGrant,
-		"setupTx": setupTx.Base64, "lastValidBlockHeight": setupTx.LastValidBlockHeight, "passport": signed,
-	}, nil
+	return map[string]any{"cluster": clusterDevnet, "wallet": rec.Wallet, "solGrant": rec.SolGrant, "tx": tx.Base64, "lastValidBlockHeight": tx.LastValidBlockHeight}, nil
 }
 
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("access-control-allow-origin", "*")
-		w.Header().Set("access-control-allow-headers", "content-type")
+		w.Header().Set("access-control-allow-headers", "content-type, solana-client")
 		w.Header().Set("access-control-allow-methods", "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -239,6 +355,13 @@ func logged(next http.Handler) http.Handler {
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
+	}
+	return def
+}
+
+func envInt(k string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
+		return n
 	}
 	return def
 }

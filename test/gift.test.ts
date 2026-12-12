@@ -60,7 +60,8 @@ function signedGift({ amountRaw = 25_000_000n, memoOverride }: { amountRaw?: big
   const tx = buildGiftTx({
     from: giver.publicKey.toBase58(),
     to: receiver.publicKey.toBase58(),
-    token: USDC,
+    mint: USDC.devnetMint,
+    decimals: USDC.decimals,
     amountRaw,
     nonceAccount: nonce.publicKey.toBase58(),
     nonceValue: Keypair.generate().publicKey.toBase58(),
@@ -133,7 +134,8 @@ test('SOL gift: system transfer after the nonce advance, paid to the receiver', 
   const tx = buildGiftTx({
     from: giver.publicKey.toBase58(),
     to: receiver.publicKey.toBase58(),
-    token: SOL,
+    mint: 'native',
+    decimals: 9,
     amountRaw: 173_000_000n,
     nonceAccount: Keypair.generate().publicKey.toBase58(),
     nonceValue: Keypair.generate().publicKey.toBase58(),
@@ -146,4 +148,28 @@ test('SOL gift: system transfer after the nonce advance, paid to the receiver', 
   assert.equal(info.transfer?.amountRaw, 173_000_000n)
   assert.equal(paysOwner(info.transfer, receiver.publicKey.toBase58()), true)
   assert.equal(info.memo?.usd, 10)
+})
+
+test('mainnet USDC gift: real USDC mint is priced by the same snapshot entry', () => {
+  const mainnetBody = { ...body, tokens: [{ ...entry, mainnetMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' }] } as unknown as Passport
+  const snap = signPassport(mainnetBody)
+  const giver = Keypair.generate()
+  const receiver = Keypair.generate()
+  const tx = buildGiftTx({
+    from: giver.publicKey.toBase58(),
+    to: receiver.publicKey.toBase58(),
+    mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    decimals: 6,
+    amountRaw: 25_000_000n,
+    nonceAccount: Keypair.generate().publicKey.toBase58(),
+    nonceValue: Keypair.generate().publicKey.toBase58(),
+    memo: giftMemo({ usd: 0.2, rate: 0.008, snap: snapshotHash(snap) }),
+  })
+  tx.sign([giver])
+  const p = makePacket({ signedTx: Buffer.from(tx.serialize()).toString('base64'), priceSnapshot: snap, cluster: 'mainnet-beta' })
+  assert.equal(p.cluster, 'mainnet-beta')
+  const v = verifyPacket(p, Math.floor(Date.now() / 1000), passportPub)
+  assert.equal(v.ok, true, v.errors.join())
+  assert.equal(v.gift?.transfer?.mint, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
+  assert.equal(paysOwner(v.gift?.transfer, receiver.publicKey.toBase58()), true)
 })

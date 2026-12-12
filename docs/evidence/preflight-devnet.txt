@@ -1,0 +1,35 @@
+$ make devnet-preflight WALLET=GU5QY6ZhQyxJJ63HiwtRapJ2sLgVD7Q8fmQDcGDr7BEG   # 2026-12-12T21:09:13Z
+Red Pocket offline-kit preflight (READ-ONLY: nothing signed or sent)
+  cluster           devnet
+  giver wallet      GU5QY6ZhQyxJJ63HiwtRapJ2sLgVD7Q8fmQDcGDr7BEG (balance 0.540254840 SOL)
+  envelopes         3 durable nonce accounts, authority = giver wallet
+    nonce 1         AzgwcJ55LCZE7wQDHT6hPvbTyTEP1KhZ2uMkKCnLdtdW
+    nonce 2         wdZPJ3Vwibxf9GkQTRPNgu4d3VWzDMNYP79o6KtLehi
+    nonce 3         EQAkgYD6WP7ynJByxj7yfb3tg7Jzkrf4oECRDoshxXRw
+  rent (refundable) 3 x 0.000535600 SOL = 0.001606800 SOL  (returned by "Close nonce accounts")
+  network fee       0.000005000 SOL (getFeeForMessage, 1 signer)
+  total debit       0.001611800 SOL
+  each gift later   0.000005000 SOL fee (paid by the giver, nonce advance in the same tx)
+  tx size           830 bytes (limit 1232)
+  simulation        OK (8100 compute units)
+
+$ (fresh, unfunded wallet)
+Red Pocket offline-kit preflight (READ-ONLY: nothing signed or sent)
+  cluster           devnet
+  giver wallet      CoHwWQ5tYiJmw6nKKgq92YVYVfyKRQkAz5YbR8GUgRhv (balance 0.000000000 SOL)
+  envelopes         3 durable nonce accounts, authority = giver wallet
+    nonce 1         2Jdnt241tNV7xER4zkJpRTYA1U3A9jKWQPCtzD2DcnsW
+    nonce 2         7sazVY1HP58epJk7EXDcbR6rxDQremhYTu7kCGkDJrhD
+    nonce 3         9nB9SPZ845m9BtvVphQDDXE1ncrKnStoy8sCdqZFRufK
+  rent (refundable) 3 x 0.000535600 SOL = 0.001606800 SOL  (returned by "Close nonce accounts")
+  network fee       0.000005000 SOL (getFeeForMessage, 1 signer)
+  total debit       0.001611800 SOL
+  each gift later   0.000005000 SOL fee (paid by the giver, nonce advance in the same tx)
+  tx size           830 bytes (limit 1232)
+  simulation        FAILS: InvalidAccountForFee
+                    wallet needs at least 0.001611800 SOL more
+exit 2
+
+$ make mainnet-preflight WALLET=... without MAINNET_RPC_URL
+MAINNET_RPC_URL is not set (the public endpoint refuses this client; use your provider URL)
+exit 1

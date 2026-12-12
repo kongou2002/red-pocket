@@ -1,12 +1,28 @@
-// The gift composer: a USD amount, SOL or test USDC from the wallet, CoinGecko giftability + exit cap.
-import React, { useMemo, useState } from 'react'
+// The gift composer: a USD amount, SOL or USDC (test USDC on devnet) from the wallet, CoinGecko giftability + exit cap.
+import React, { useEffect, useMemo, useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
 import { VersionedTransaction } from '@solana/web3.js'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import * as Haptics from 'expo-haptics'
 import { checkEnvelope, formatAge } from '@/shared/policy'
-import { addressOf, buildGift, finishSetup, getState, handOver, readyNonce, requestSetup, useEngine, type Packet } from '@/lib/engine'
+import { clusterMint, tokenLabel } from '@/shared/tokens'
+import {
+  addressOf,
+  buildGift,
+  finishClose,
+  finishDevnetFunds,
+  finishKit,
+  getState,
+  handOver,
+  kitCost,
+  prepareClose,
+  prepareKit,
+  readyNonce,
+  requestDevnetFunds,
+  useEngine,
+  type Packet,
+} from '@/lib/engine'
 import { Attribution, Btn, C, Card, Check, Chip, H, T, ago, fmtAmount, fmtUsd, useTick } from './rp'
 
 export const USD_PRESETS = [2, 5, 10, 20]
@@ -17,6 +33,7 @@ export function useGiftDraft() {
   useTick(10_000)
   const passportState = useEngine((s) => s.passport)
   const balances = useEngine((s) => s.balances)
+  const cluster = useEngine((s) => s.settings.cluster)
   const [usd, setUsd] = useState(10)
   const [symbol, setSymbol] = useState('SOL')
   const [greeting, setGreeting] = useState('Happy Lunar New Year!')
@@ -26,21 +43,22 @@ export function useGiftDraft() {
   const options = useMemo(() => {
     if (!passport) return []
     return passport.tokens.map((entry: any) => {
-      const reserve = entry.devnetMint === 'native' ? 0.01 : 0 // keep some SOL for fees and rent
-      const bal = Math.max(0, Number(BigInt(balances[entry.devnetMint] ?? '0')) / 10 ** entry.decimals - reserve)
+      const mint = clusterMint(entry, cluster)
+      const reserve = mint === 'native' ? 0.01 : 0 // keep some SOL for fees and rent
+      const bal = Math.max(0, Number(BigInt(balances[mint] ?? '0')) / 10 ** entry.decimals - reserve)
       const amount = entry.priceUsd > 0 ? usd / entry.priceUsd : 0
       const check = checkEnvelope(amount, entry, passport, nowSec)
       return { entry, bal, amount, check, capUsd: check.capUsd, enough: bal >= amount }
     })
-  }, [passport, balances, usd, nowSec])
+  }, [passport, balances, usd, nowSec, cluster])
 
   const chosen = options.find((o: any) => o.entry.symbol === symbol) ?? null
   const ok = !!chosen && chosen.check.ok && chosen.enough
-  return { passport, passportState, usd, setUsd, symbol, setSymbol, greeting, setGreeting, options, chosen, ok }
+  return { passport, passportState, usd, setUsd, symbol, setSymbol, greeting, setGreeting, options, chosen, ok, cluster }
 }
 
 export function GiftComposer({ draft }: { draft: Draft }) {
-  const { passport, passportState, usd, setUsd, symbol, setSymbol, greeting, setGreeting, options, chosen } = draft
+  const { passport, passportState, usd, setUsd, symbol, setSymbol, greeting, setGreeting, options, chosen, cluster } = draft
   if (!passport) {
     return (
       <Card>
@@ -93,7 +111,7 @@ export function GiftComposer({ draft }: { draft: Draft }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <MaterialIcons name={active ? 'radio-button-checked' : 'radio-button-unchecked'} size={20} color={active ? C.red : C.muted} />
                 <T bold style={{ flex: 1 }}>
-                  {fmtAmount(o.amount, 6)} {o.entry.symbol} <T small muted>{o.entry.name}</T>
+                  {fmtAmount(o.amount, 6)} {o.entry.symbol} <T small muted>{tokenLabel(o.entry, cluster)}</T>
                 </T>
                 <T small bold style={{ color: blocked ? C.red : o.enough ? C.green : C.amber }}>
                   {blocked ? 'Blocked' : !o.enough ? 'Not enough' : 'Giftable'}
@@ -149,32 +167,56 @@ export function useSignAndHand() {
   }
 }
 
-/** Offline kit card: durable nonces, fee balance, price passport. Setup needs internet once. */
+const sol = (lamports: number) => `${(lamports / 1e9).toFixed(lamports < 1e7 ? 6 : 4)} SOL`
+
+/**
+ * Offline kit card: durable nonces, fee balance, price passport. Setup needs internet once. Non-custodial: the
+ * giver's wallet pays the nonce rent (shown before signing, refundable) and the fee; Red Pocket never holds funds.
+ */
 export function OfflineKit() {
   useTick()
   const { account, connect, signTransactions } = useMobileWallet()
-  const nonces = useEngine((s) => s.nonces)
+  const allNonces = useEngine((s) => s.nonces)
+  const cluster = useEngine((s) => s.settings.cluster)
   const online = useEngine((s) => s.online)
-  const sol = useEngine((s) => Number(BigInt(s.balances.native ?? '0')) / 1e9)
+  const lamports = useEngine((s) => Number(BigInt(s.balances.native ?? '0')))
   const passport = useEngine((s) => s.passport)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<null | 'kit' | 'close' | 'fund'>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [cost, setCost] = useState<Awaited<ReturnType<typeof kitCost>> | null>(null)
+  const nonces = useMemo(() => allNonces.filter((n) => (n.cluster ?? 'devnet') === cluster), [allNonces, cluster])
   const ready = nonces.filter((n) => n.state === 'ready' && n.value).length
-  const setup = async () => {
+  const closable = nonces.filter((n) => n.state === 'ready').length
+  useEffect(() => {
+    if (online) kitCost(3).then(setCost).catch(() => {})
+  }, [online, cluster])
+
+  const run = async (kind: 'kit' | 'close' | 'fund') => {
     setErr(null)
-    setBusy(true)
+    setBusy(kind)
     try {
       const acct = account ?? (await connect())
       const wallet = addressOf(acct)!
-      const data = await requestSetup(wallet)
-      const tx = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(data.setupTx, 'base64')))
-      const [signed] = await signTransactions([tx])
-      await finishSetup(signed, data)
+      if (kind === 'kit') {
+        const plan = await prepareKit(wallet, 3)
+        const [signed] = await signTransactions([plan.tx])
+        await finishKit(signed, plan)
+      } else if (kind === 'close') {
+        const plan = await prepareClose(wallet)
+        if (!plan) throw new Error('No unused nonce accounts owned by this wallet')
+        const [signed] = await signTransactions([plan.tx])
+        await finishClose(signed, plan)
+      } else {
+        const data = await requestDevnetFunds(wallet)
+        const tx = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(data.tx, 'base64')))
+        const [signed] = await signTransactions([tx])
+        await finishDevnetFunds(signed, data)
+      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
     } catch (e: any) {
       setErr(e?.message ?? String(e))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
   return (
@@ -187,20 +229,32 @@ export function OfflineKit() {
         </T>
       </View>
       <T small muted>
-        Durable nonces: {ready} ready / {nonces.length} · Fee balance {sol.toFixed(4)} SOL · Price passport{' '}
+        Durable nonces: {ready} ready / {nonces.length} · Wallet {sol(lamports)} · Price passport{' '}
         {passport ? `${ago(passport.fetchedAt)}${passport.source === 'mesh' ? ` (via ${passport.via})` : ''}` : 'missing'}
       </T>
       {readyNonce() ? null : (
         <T small>Each offline envelope uses one durable nonce account, so a gift can be signed now and land on Solana later.</T>
       )}
+      {cost ? (
+        <T small>
+          3 envelopes: your wallet pays {sol(cost.rentLamports)} rent ({sol(cost.rentEach)} each, refundable when you close them) + {sol(cost.feeLamports)} fee.
+          Red Pocket never holds your funds.
+        </T>
+      ) : null}
       <Btn
         title={nonces.length ? 'Top up offline kit' : 'Prepare offline kit'}
         icon="bolt"
         kind={ready ? 'ghost' : 'primary'}
-        busy={busy}
-        disabled={!online}
-        onPress={setup}
+        busy={busy === 'kit'}
+        disabled={!online || !!busy}
+        onPress={() => run('kit')}
       />
+      {closable ? (
+        <Btn title={`Close ${closable} nonce account${closable > 1 ? 's' : ''} · reclaim rent`} icon="savings" kind="ghost" busy={busy === 'close'} disabled={!online || !!busy} onPress={() => run('close')} />
+      ) : null}
+      {cluster === 'devnet' ? (
+        <Btn title="Get devnet test SOL + test USDC" icon="science" kind="ghost" busy={busy === 'fund'} disabled={!online || !!busy} onPress={() => run('fund')} />
+      ) : null}
       {!online ? <T small muted>Needs internet once. Gifting itself works offline.</T> : null}
       {err ? <T small style={{ color: C.red }}>{err}</T> : null}
     </Card>

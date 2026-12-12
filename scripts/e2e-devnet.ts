@@ -1,16 +1,20 @@
 // Headless end-to-end run of the Red Pocket protocol on devnet (no phone), using the same shared code as
 // the app. Keypairs stand in for MWA wallets. Requires the Go API running (npm run api).
+// Every Solana call goes through the API's RPC proxy (/api/rpc/devnet), the same path the app uses on mainnet,
+// so the relay's validation (memo prefix, program allowlist, size cap) is exercised for every transaction.
 //   npm run e2e -- [apiUrl]
 import fs from 'node:fs'
-import { Connection, Keypair, PublicKey, VersionedTransaction } from '@solana/web3.js'
+import { Connection, Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 import { getAssociatedTokenAddressSync } from '@solana/spl-token'
 import { buildGiftTx, giftMemo, giftValue, makePacket, paysOwner, snapshotHash, verifyPacket } from '../shared/gift'
 import { verifyPassport } from '../shared/passport'
 import { checkEnvelope } from '../shared/policy'
+import { buildNonceCloseTx, buildNonceSetupTx, NONCE_ACCOUNT_LENGTH, nonceSeeds } from '../shared/nonce'
 
 const PROXY = process.argv[2] ?? 'http://localhost:8790'
-const connection = new Connection('https://api.devnet.solana.com', 'confirmed')
-const out: any = { startedAt: new Date().toISOString(), backend: 'Go (backend/cmd/redpocket-api)', proxy: PROXY, steps: [] }
+const RPC = `${PROXY}/api/rpc/devnet`
+const connection = new Connection(RPC, 'confirmed')
+const out: any = { startedAt: new Date().toISOString(), cluster: 'devnet', backend: 'Go (backend/cmd/redpocket-api)', proxy: PROXY, rpc: 'API proxy /api/rpc/devnet', steps: [] }
 const big = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)
 const step = (name: string, data: unknown) => {
   out.steps.push({ name, ...JSON.parse(JSON.stringify(data, big)) })
@@ -41,23 +45,70 @@ async function rejected(label: string, raw: Uint8Array) {
   }
 }
 
+async function rpcRaw(cluster: string, body: unknown) {
+  const res = await fetch(`${PROXY}/api/rpc/${cluster}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  return { status: res.status, body: (await res.json()) as any }
+}
+
 async function main() {
   const giver = Keypair.generate()
   const receiver = Keypair.generate()
-  step('wallets', { giver: giver.publicKey.toBase58(), receiver: receiver.publicKey.toBase58() })
+  const g = giver.publicKey.toBase58()
+  step('wallets', { giver: g, receiver: receiver.publicKey.toBase58() })
+  step('api health', await j('/api/health'))
 
-  // 1. ONLINE setup: durable nonces (authority = giver) + setup tx the wallet signs (faucet + SOL grant).
-  const setup = await j('/api/setup', { wallet: giver.publicKey.toBase58(), nonces: 2 })
-  const setupTx = VersionedTransaction.deserialize(Buffer.from(setup.setupTx, 'base64'))
-  setupTx.sign([giver]) // the app does this with MWA signTransactions
-  const setupSig = await connection.sendRawTransaction(setupTx.serialize())
-  await waitConfirmed(setupSig)
-  step('setup', { nonceAccounts: setup.nonceAccounts, nonceSignature: setup.nonceSignature, setupSignature: setupSig, solGrant: setup.solGrant })
+  // 0. Devnet only: test SOL + test USDC from the API's devnet faucet (the wallet co-signs). No equivalent on mainnet.
+  const fund = await j('/api/devnet/fund', { wallet: g })
+  const fundTx = VersionedTransaction.deserialize(Buffer.from(fund.tx, 'base64'))
+  fundTx.sign([giver])
+  const fundSig = await connection.sendRawTransaction(fundTx.serialize())
+  await waitConfirmed(fundSig)
+  step('devnet test funds (faucet)', { signature: fundSig, solGrant: fund.solGrant })
 
-  const passportSigned = setup.passport
+  // 1. ONLINE, NON-CUSTODIAL kit: the giver's wallet creates and pays for its own durable nonces (one signature).
+  const before = await connection.getBalance(giver.publicKey)
+  const rent = await connection.getMinimumBalanceForRentExemption(NONCE_ACCOUNT_LENGTH)
+  const seeds = nonceSeeds(g, 2, Math.random().toString(36).slice(2, 8))
+  const kitBh = await connection.getLatestBlockhash('confirmed')
+  const kitTx = buildNonceSetupTx({ wallet: g, seeds, rentLamports: rent, blockhash: kitBh.blockhash })
+  kitTx.sign([giver]) // the app does this with MWA signTransactions
+  const kitSig = await connection.sendRawTransaction(kitTx.serialize())
+  await waitConfirmed(kitSig)
+  const after = await connection.getBalance(giver.publicKey)
+  const nonceAccounts = seeds.map((s) => s.address)
+  step('wallet-paid nonce kit', {
+    signature: kitSig,
+    signers: kitTx.message.header.numRequiredSignatures,
+    feePayer: kitTx.message.staticAccountKeys[0].toBase58(),
+    nonceAccounts,
+    rentEachLamports: rent,
+    walletDebitLamports: before - after,
+    expectedDebitLamports: rent * 2 + 5000,
+  })
+
+  const passportSigned = await j('/api/passport')
   const passport = verifyPassport(passportSigned).passport!
-  const nonces: any[] = await Promise.all(setup.nonceAccounts.map((a: string) => connection.getNonce(new PublicKey(a))))
-  step('offline kit', { passportFetchedAt: passport.fetchedAt, nonceValues: nonces.map((n) => n.nonce) })
+  const nonces: any[] = await Promise.all(nonceAccounts.map((a: string) => connection.getNonce(new PublicKey(a))))
+  step('offline kit', { passportFetchedAt: passport.fetchedAt, nonceAuthority: nonces.map((n) => n.authorizedPubkey.toBase58()), nonceValues: nonces.map((n) => n.nonce) })
+
+  // Relay guard: the API refuses anything that is not a Red Pocket transaction or an allow-listed read.
+  const plainBh = await connection.getLatestBlockhash('confirmed')
+  const plain = new VersionedTransaction(
+    new TransactionMessage({
+      payerKey: giver.publicKey,
+      recentBlockhash: plainBh.blockhash,
+      instructions: [SystemProgram.transfer({ fromPubkey: giver.publicKey, toPubkey: receiver.publicKey, lamports: 1000 })],
+    }).compileToLegacyMessage(),
+  )
+  plain.sign([giver])
+  const refusedTx = await rpcRaw('devnet', { jsonrpc: '2.0', id: 1, method: 'sendTransaction', params: [Buffer.from(plain.serialize()).toString('base64'), { encoding: 'base64' }] })
+  const refusedMethod = await rpcRaw('devnet', { jsonrpc: '2.0', id: 1, method: 'requestAirdrop', params: [g, 1e9] })
+  const mainnet = await rpcRaw('mainnet-beta', { jsonrpc: '2.0', id: 1, method: 'getHealth' })
+  step('relay guard', {
+    plainTransferWithoutMemo: { http: refusedTx.status, error: refusedTx.body.error?.message },
+    requestAirdrop: { http: refusedMethod.status, error: refusedMethod.body.error?.message },
+    mainnetOnThisLocalApi: { http: mainnet.status, note: mainnet.body.error?.message ?? 'enabled' },
+  })
 
   // 2. OFFLINE giver: price with the snapshot, run the exit check, build and sign two envelopes.
   const now = Math.floor(Date.now() / 1000)
@@ -76,9 +127,10 @@ async function main() {
     const tx = buildGiftTx({
       from: giver.publicKey.toBase58(),
       to: receiver.publicKey.toBase58(),
-      token: entry,
+      mint: entry.devnetMint,
+      decimals: entry.decimals,
       amountRaw: BigInt(Math.floor(amount * 10 ** entry.decimals)),
-      nonceAccount: setup.nonceAccounts[nonceIdx],
+      nonceAccount: nonceAccounts[nonceIdx],
       nonceValue: nonces[nonceIdx].nonce,
       memo,
     })
@@ -89,6 +141,7 @@ async function main() {
       from: { name: 'Lan' },
       to: { name: 'Bao', wallet: receiver.publicKey.toBase58() },
       symbol,
+      cluster: 'devnet',
     })
     packet.hopPath.push({ peer: 'lan', name: 'Lan', online: false, at: now }, { peer: 'bao', name: 'Bao', online: false, at: now })
     step(`signed offline ${symbol}`, { id: packet.id, memo, packetBytes: JSON.stringify(packet).length })
@@ -136,9 +189,10 @@ async function main() {
   const reuse = buildGiftTx({
     from: giver.publicKey.toBase58(),
     to: receiver.publicKey.toBase58(),
-    token: passport.tokens.find((t) => t.symbol === 'SOL')!,
+    mint: 'native',
+    decimals: 9,
     amountRaw: 1000n,
-    nonceAccount: setup.nonceAccounts[0],
+    nonceAccount: nonceAccounts[0],
     nonceValue: nonces[0].nonce,
     memo: 'redpocket:v1 nonce-reuse-test',
   })
@@ -152,6 +206,24 @@ async function main() {
   step('receiver balances', {
     SOL: (await connection.getBalance(receiver.publicKey)) / 1e9,
     testUSDC: (await connection.getTokenAccountBalance(usdcAta)).value.uiAmountString,
+  })
+
+  // 6. Reclaim rent: close both nonce accounts; every lamport goes back to the giver's wallet.
+  const infos = await connection.getMultipleAccountsInfo(nonceAccounts.map((a) => new PublicKey(a)))
+  const accounts = nonceAccounts.map((address, i) => ({ address, lamports: infos[i]!.lamports }))
+  const preClose = await connection.getBalance(giver.publicKey)
+  const closeBh = await connection.getLatestBlockhash('confirmed')
+  const closeTx = buildNonceCloseTx({ wallet: g, accounts, blockhash: closeBh.blockhash })
+  closeTx.sign([giver])
+  const closeSig = await connection.sendRawTransaction(closeTx.serialize())
+  await waitConfirmed(closeSig)
+  const postClose = await connection.getBalance(giver.publicKey)
+  const gone = await connection.getMultipleAccountsInfo(nonceAccounts.map((a) => new PublicKey(a)))
+  step('close nonce accounts (reclaim rent)', {
+    signature: closeSig,
+    refundedLamports: accounts.reduce((a, b) => a + b.lamports, 0),
+    walletDeltaLamports: postClose - preClose,
+    accountsClosed: gone.every((x) => x === null),
   })
   out.finishedAt = new Date().toISOString()
   fs.mkdirSync('docs/evidence', { recursive: true })

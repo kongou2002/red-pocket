@@ -1,68 +1,112 @@
 {
-  "startedAt": "2026-12-12T20:20:33.747Z",
+  "startedAt": "2026-12-12T20:56:59.334Z",
+  "cluster": "devnet",
   "backend": "Go (backend/cmd/redpocket-api)",
   "proxy": "http://localhost:8790",
+  "rpc": "API proxy /api/rpc/devnet",
   "steps": [
     {
       "name": "wallets",
-      "giver": "5s1h36tpzzfYwN7u1MW43xGmAK7AZJ6adyerGH7k9Q1R",
-      "receiver": "6V53eGzxj4qQ1Q3jeHQmU39fT4Xi1PSPpkJ3s5ZWoMax"
+      "giver": "JDzBdLmtCJ5WD7yWm7GPWiLk3ZTybYvPdDrNaHty8DJe",
+      "receiver": "FdhAqtFgS7Vs6X9wtz4QR8h8GjuBoFU5Xv1gxc3Nbi1J"
     },
     {
-      "name": "setup",
-      "nonceAccounts": [
-        "DwCWuEDjfQQc6hGRLwvtYZdQ6EB461Eguzez4c9u4BLJ",
-        "Gcy4RRCHGjzaKZDxVdeEjopeH1ZPNSQ9odYc6UuyXCMg"
+      "name": "api health",
+      "clusters": [
+        "devnet"
       ],
-      "nonceSignature": "3DG4Jt3KVQkzAnAuFuf8Aj4383PTqWbpPJVPR8nR6SodrxAj77T7njJisHDmNa8BspMbujRMwWURTZzUHknxGuJx",
-      "setupSignature": "i8p8dT18JtCtWs1uZpJ1wsN8PrxzG37bxZGXfi72JdSicSzM9Bwuyu9NdWX5yeFZE1wapqKWzpWB6Y7fzY4rVRi",
+      "coingeckoCalls": null,
+      "devnetFaucet": {
+        "err": null,
+        "sol": 1.20300141,
+        "venue": "EpTyedL39NPgeKbtBR62hABdyLiEjhkmMtbz5znFKg3T"
+      },
+      "mainnetFunds": "none: the API never signs or pays on mainnet",
+      "ok": true,
+      "passportSigner": "9mJ2ezB1g5MkMwXfuwLeNLfTm5Nf2r1v7iQ7g8JUmyYf"
+    },
+    {
+      "name": "devnet test funds (faucet)",
+      "signature": "3TxEYhTWvkTnnZNjRj56u9YJb8hma6HWnnyoAi4F5NsFPkSjj3kRXH1wwKFYffkn7e4rMT5zuVtMEoXj5pWXpRCD",
       "solGrant": 0.4
     },
     {
+      "name": "wallet-paid nonce kit",
+      "signature": "2mD8hNUiPo2BE89ywDvJw4dJAtPqJXKKaBF9fZmDpf3BWrM1SZrKBoDupAuNmHAgzyK4gpYTRzwunYqkAe8eXQS5",
+      "signers": 1,
+      "feePayer": "JDzBdLmtCJ5WD7yWm7GPWiLk3ZTybYvPdDrNaHty8DJe",
+      "nonceAccounts": [
+        "FxbSq296FW6SddQwzFrFujXjApaysYYtBHd6mbsgkhnW",
+        "B2cYZks7nQ2mxzbWBA1dEWH4yt4YqiSSVmqiFidFMg6a"
+      ],
+      "rentEachLamports": 535600,
+      "walletDebitLamports": 1076200,
+      "expectedDebitLamports": 1076200
+    },
+    {
       "name": "offline kit",
-      "passportFetchedAt": 1797106800,
+      "passportFetchedAt": 1797109023,
+      "nonceAuthority": [
+        "JDzBdLmtCJ5WD7yWm7GPWiLk3ZTybYvPdDrNaHty8DJe",
+        "JDzBdLmtCJ5WD7yWm7GPWiLk3ZTybYvPdDrNaHty8DJe"
+      ],
       "nonceValues": [
-        "5iAEpYJxDqgYLBFzZSHcN2Xri3niRWgYTiBrSyy1hbfN",
-        "5iAEpYJxDqgYLBFzZSHcN2Xri3niRWgYTiBrSyy1hbfN"
+        "HkiVcM6sGx7hDfvmKFKaAtoqE6vFCcJf9smJ6QNAbfb4",
+        "HkiVcM6sGx7hDfvmKFKaAtoqE6vFCcJf9smJ6QNAbfb4"
       ]
+    },
+    {
+      "name": "relay guard",
+      "plainTransferWithoutMemo": {
+        "http": 400,
+        "error": "relay refused: not a Red Pocket transaction (missing redpocket: memo)"
+      },
+      "requestAirdrop": {
+        "http": 403,
+        "error": "method \"requestAirdrop\" is not proxied"
+      },
+      "mainnetOnThisLocalApi": {
+        "http": 503,
+        "note": "cluster \"mainnet-beta\" is not enabled on this API"
+      }
     },
     {
       "name": "policy SOL $5",
       "ok": true,
-      "amount": 0.08692628650904033,
-      "capUsd": 46483,
+      "amount": 0.08689607229753216,
+      "capUsd": 46883,
       "checks": [
-        "PASS Price passport is recent: 37s old (max 6.0 h)",
-        "PASS Exit side has enough depth: $2,324,157 of USDC in SOL / USDC (min $5,000)"
+        "PASS Price passport is recent: 2s old (max 6.0 h)",
+        "PASS Exit side has enough depth: $2,344,173 of USDC in SOL / USDC (min $5,000)"
       ]
     },
     {
       "name": "signed offline SOL",
-      "id": "5MBP4NkVYSoJaTSXwTucyVEEb9vrzXg3g4eR6ZXcstWiGz8XppFSH9P74Mh5JTSHCRUqYHgv6jjzcgx6sAyn7kJb",
-      "memo": "redpocket:v1 usd=5.00 rate=57.52 snap=fc4304a4e5b7b3b4d265c86980107a13 msg=Happy Lunar New Year",
-      "packetBytes": 1994
+      "id": "yWvhsFbyEjRnyThoyz42TtB2R39GRTZ1c67UPCzCZ4euKDpWS6Vw5UuziW7tyWoGUX2Se8K29FJGu4dPqXSKi1Y",
+      "memo": "redpocket:v1 usd=5.00 rate=57.54 snap=71113da791fecb369d23a95b8390aa2e msg=Happy Lunar New Year",
+      "packetBytes": 2013
     },
     {
       "name": "policy USDC $10",
       "ok": true,
-      "amount": 10.001380190466284,
-      "capUsd": 122061,
+      "amount": 10.001320174263004,
+      "capUsd": 123122,
       "checks": [
-        "PASS Price passport is recent: 37s old (max 6.0 h)",
-        "PASS Exit side has enough depth: $11,907,226 of SOL in SOL / USDC (min $5,000)"
+        "PASS Price passport is recent: 2s old (max 6.0 h)",
+        "PASS Exit side has enough depth: $11,884,557 of SOL in SOL / USDC (min $5,000)"
       ]
     },
     {
       "name": "signed offline USDC",
-      "id": "2sGDNTZeMd2uY8WLyPbiX3fouVKhzpdPWL2T9c1GKHxyyHwmLj8uQRgEaqt2Z3qhDQALLwX2UkioMtPh7ubx6GR6",
-      "memo": "redpocket:v1 usd=10.00 rate=0.999862 snap=8ab8e3ab04c3a5018acc87d9832cbb14 msg=Good fortune",
-      "packetBytes": 2266
+      "id": "4gYBhRfAGn5WLvcbwHUvHywiMNe74PWHLu5B1uvhKJFqjp4PkgkF53364UQHUbUv5scuMxNZHSxP5tXskBJKaWgs",
+      "memo": "redpocket:v1 usd=10.00 rate=0.999868 snap=041ed4572d001afb3e3fd8b5133728ee msg=Good fortune",
+      "packetBytes": 2286
     },
     {
       "name": "hop Bao verifies SOL packet",
       "ok": true,
       "paysBao": true,
-      "valueUsd": 4.99999997072
+      "valueUsd": 4.99999998288
     },
     {
       "name": "forged snapshot dropped",
@@ -81,40 +125,40 @@
     },
     {
       "name": "receipt SOL",
-      "signature": "5MBP4NkVYSoJaTSXwTucyVEEb9vrzXg3g4eR6ZXcstWiGz8XppFSH9P74Mh5JTSHCRUqYHgv6jjzcgx6sAyn7kJb",
-      "slot": 532380983,
+      "signature": "yWvhsFbyEjRnyThoyz42TtB2R39GRTZ1c67UPCzCZ4euKDpWS6Vw5UuziW7tyWoGUX2Se8K29FJGu4dPqXSKi1Y",
+      "slot": 532390080,
       "status": "confirmed",
       "submittedBy": "Chi",
       "route": "Lan -> Bao -> Chi -> Solana",
       "routeBack": "Chi -> Bao -> Lan",
       "valueAtTap": {
         "usd": 5,
-        "rate": "57.52",
-        "snapshotAt": 1797106800
+        "rate": "57.54",
+        "snapshotAt": 1797109023
       },
       "valueAtSettlement": {
-        "usd": 5.0009,
+        "usd": 4.9991,
         "rate": 57.53,
-        "snapshotAt": 1797106860
+        "snapshotAt": 1797109086
       }
     },
     {
       "name": "receipt USDC",
-      "signature": "2sGDNTZeMd2uY8WLyPbiX3fouVKhzpdPWL2T9c1GKHxyyHwmLj8uQRgEaqt2Z3qhDQALLwX2UkioMtPh7ubx6GR6",
-      "slot": 532380989,
+      "signature": "4gYBhRfAGn5WLvcbwHUvHywiMNe74PWHLu5B1uvhKJFqjp4PkgkF53364UQHUbUv5scuMxNZHSxP5tXskBJKaWgs",
+      "slot": 532390088,
       "status": "confirmed",
       "submittedBy": "Chi",
       "route": "Lan -> Bao -> Chi -> Solana",
       "routeBack": "Chi -> Bao -> Lan",
       "valueAtTap": {
         "usd": 10,
-        "rate": "0.999862",
-        "snapshotAt": 1797106800
+        "rate": "0.999868",
+        "snapshotAt": 1797109023
       },
       "valueAtSettlement": {
-        "usd": 10.0002,
-        "rate": 0.999887,
-        "snapshotAt": 1797106860
+        "usd": 10.0004,
+        "rate": 0.999907,
+        "snapshotAt": 1797109086
       }
     },
     {
@@ -131,9 +175,16 @@
     },
     {
       "name": "receiver balances",
-      "SOL": 0.086926286,
-      "testUSDC": "10.00138"
+      "SOL": 0.086896072,
+      "testUSDC": "10.00132"
+    },
+    {
+      "name": "close nonce accounts (reclaim rent)",
+      "signature": "2nfaTqNKEozYgSHYYwN4gYkmboGnShUtUbrVYQGmUCPiAhvHwdgVnKZUeDAidmd62NVt2LoLn2gw3ydUxX2XYCvf",
+      "refundedLamports": 1071200,
+      "walletDeltaLamports": 1066200,
+      "accountsClosed": true
     }
   ],
-  "finishedAt": "2026-12-12T20:21:42.272Z"
+  "finishedAt": "2026-12-12T20:58:12.861Z"
 }

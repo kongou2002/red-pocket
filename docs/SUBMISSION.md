@@ -7,11 +7,26 @@ online settles it on Solana.
 **Target, stated plainly:** the money moves at the moment of the tap, offline. A phone-to-phone relay mesh carries
 durable-nonce transactions, and route-back receipts return to the giver.
 
+## Mainnet vs devnet, exactly
+
+- **One build, both clusters.** The release APK opens on **Mainnet** (real SOL and USDC `EPjF…`). Settings has a
+  **Devnet** switch for judges, with an in-app faucet for test SOL and test USDC. A badge always shows the cluster.
+- **Non-custodial on mainnet.** The giver's own wallet creates, pays for and later closes its durable nonce accounts
+  (rent is shown before signing and refunded on close) and pays every fee. The Red Pocket API has **no mainnet key and
+  holds no funds**: it signs CoinGecko price passports and relays already-signed Red Pocket transactions through a
+  validated, rate-limited JSON-RPC proxy, so no RPC key ships in the APK.
+- **Tested on devnet only.** Every flow (faucet, wallet-paid kit, offline gift, relay, settlement, receipt, rent
+  reclaim, relay refusal of non-Red Pocket transactions) ran on devnet, headless and on three emulators.
+  **No mainnet transaction has been sent**: the hackathon rules for agents forbid spending real funds, and the hosted
+  API needs an operator-provided `MAINNET_RPC_URL` before Mainnet goes online in the app.
+- **To fund:** nothing on the server. A user funds their own wallet (refundable rent of about 0.0016–0.0044 SOL for
+  three envelopes, read live before setup, plus 0.000005 SOL per transaction, plus the gifts).
+
 ## What works, and how it was tested
 
 - **On Android emulators** (release APK, MWA Fake Wallet, devnet):
   - wallet connect
-  - venue-sponsored offline kit (3 durable nonces, setup tx signed via MWA)
+  - offline kit paid by the giver's wallet (3 durable nonces, one MWA signature), and rent reclaim
   - a $10 SOL envelope signed while the giver was in airplane mode
   - a relay through an offline phone
   - settlement by an online phone
@@ -25,13 +40,24 @@ durable-nonce transactions, and route-back receipts return to the giver.
   `3vd1fSgL63Bk1qH6E63y8hT8egZ159dvFUYYM6kBjdwfXEwp5kxaDCEQVq7y439TeWhMe8Ucu9CAnt3FaPGQA3eY`.
   It has not been run on physical phones yet.
 
+- **Run 3, non-custodial + relay** (devnet, all Solana traffic through the API relay): wallet-paid kit
+  `1qG8ERYVod2c4jhejqwApcGCfy17SSNsEaJYv2AscoeUgnv9mhKk4YAGDNcL6GBXnSJq7QrPgUgPwWQef5nrC3N`, offline $5 SOL gift
+  Lan → Bao → Chi `2Ab2eH7zWJTSUTnKrPDdabkawNPvv6G5recuedPD5AaChUYGuNEftMoWCWu3hS9dRCzVjKaiJAwba5VKh1iYxvsS`,
+  rent reclaimed `B4dYXgnaMD419HqEaCKXX3dB76uNKqVvrCypcAWxegQCN6cQRcLVVK2MAodYX7Wp1qsJEAozVit23NFGttFbhYP`,
+  in-app devnet faucet `2fDVWZkKyscPqfdYWsykD2xu4KXrKnrqpPKHgRHWam4dxoLgnznbQNo7jHGTcuEieeB15bdja9U2y195Pgchr4g`.
+
 Devnet evidence (see docs/evidence/):
 - Emulator run, gift: `5tJD9VCR4s5sne64m4P6hdTNBkuWMgjLchTG7hGwbDnrn52oSz6qNdk3dQ4rZpQJkB7eSPC4m891cwvgVu5xJiCt`
   (memo `redpocket:v1 usd=10.00 rate=57.58 snap=c4812c31ea954416d586396b04cbe144 …`).
 - Emulator run, setup: `2x42rXsZHpvkLR1u2P3Mauhpo8YSvMYezcKj9auYA4KmXuTDxFrScDHSJbZbytAgUJCmcNdRgTTgNrZjHkpUNTi5`.
-- Headless e2e against the Go API: SOL $5 `5MBP4NkVYSoJaTSXwTucyVEEb9vrzXg3g4eR6ZXcstWiGz8XppFSH9P74Mh5JTSHCRUqYHgv6jjzcgx6sAyn7kJb`.
-  USDC $10 `2sGDNTZeMd2uY8WLyPbiX3fouVKhzpdPWL2T9c1GKHxyyHwmLj8uQRgEaqt2Z3qhDQALLwX2UkioMtPh7ubx6GR6`.
-  Replay and nonce reuse were both rejected (`Blockhash not found`). Forged and swapped snapshots were dropped.
+- Headless e2e through the API relay (non-custodial flow): wallet-paid kit
+  `2mD8hNUiPo2BE89ywDvJw4dJAtPqJXKKaBF9fZmDpf3BWrM1SZrKBoDupAuNmHAgzyK4gpYTRzwunYqkAe8eXQS5` (debit = 2 × rent +
+  5,000 lamports, exactly), SOL $5 `yWvhsFbyEjRnyThoyz42TtB2R39GRTZ1c67UPCzCZ4euKDpWS6Vw5UuziW7tyWoGUX2Se8K29FJGu4dPqXSKi1Y`,
+  USDC $10 `4gYBhRfAGn5WLvcbwHUvHywiMNe74PWHLu5B1uvhKJFqjp4PkgkF53364UQHUbUv5scuMxNZHSxP5tXskBJKaWgs`, close/refund
+  `2nfaTqNKEozYgSHYYwN4gYkmboGnShUtUbrVYQGmUCPiAhvHwdgVnKZUeDAidmd62NVt2LoLn2gw3ydUxX2XYCvf` (both accounts gone).
+  The relay refused a plain transfer without a Red Pocket memo (HTTP 400) and `requestAirdrop` (403). Replay and
+  nonce reuse were both rejected (`Blockhash not found`). Forged and swapped snapshots were dropped.
+- Earlier e2e (venue-sponsored kit, before the mainnet work): SOL $5 `5MBP4NkVYSoJaTSXwTucyVEEb9vrzXg3g4eR6ZXcstWiGz8XppFSH9P74Mh5JTSHCRUqYHgv6jjzcgx6sAyn7kJb`.
 
 ## CoinGecko's role
 
@@ -51,15 +77,18 @@ the value at settlement. "Data by CoinGecko API" is shown on every screen with d
 
 ## Solana's role
 
-- Mobile Wallet Adapter `signTransactions`: for setup, and per envelope (sign only, offline).
+- Mobile Wallet Adapter `signTransactions` (`solana:mainnet` or `solana:devnet`): for the kit, per envelope (sign
+  only, offline), for closing the kit, and for the devnet faucet.
 - Durable nonces: a signed gift stays valid while it hops, and executes at most once.
-- Venue-sponsored nonce accounts: the wallet is the nonce authority, and the venue pays the rent.
-- Devnet settlement by any online phone, then route-back receipts.
+- Wallet-owned nonce accounts (`createAccountWithSeed`, base = wallet): the wallet pays the rent, is the authority,
+  and gets the rent back with "Close nonce accounts".
+- Settlement by any online phone on the packet's cluster, through the API relay, then route-back receipts.
 
 ## Hosted API and APK
 
 Release builds call the Red Pocket API at `https://api.channguyen.io.vn/redpocket` (Go, behind Caddy). Override it in
-Settings or with `redpocket://config?proxy=…`. APK: `artifacts/red-pocket.apk`, sha256 `03ac84a652c8b08d127057f167ac44b096a1954e251772dcb80547d61fd87aaa`.
+Settings or with `redpocket://config?proxy=…`. Mainnet appears online once that API has `MAINNET_RPC_URL` set.
+APK: `artifacts/red-pocket.apk`, sha256 `017eb563f3be4bc3523550b1a9f4b60373282ca9a5ac22bdc15a45016ffda223`.
 
 ## Stack
 

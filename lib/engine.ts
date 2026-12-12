@@ -6,18 +6,38 @@ import { getAssociatedTokenAddressSync } from '@solana/spl-token'
 import { useSyncExternalStore } from 'react'
 import { buildGiftTx, giftMemo, giftValue, inspectGiftTx, makePacket, paysOwner, snapshotHash, verifyPacket } from '@/shared/gift'
 import { verifyPassport } from '@/shared/passport'
-import { GIFT_TOKENS } from '@/shared/tokens'
+import { buildNonceCloseTx, buildNonceSetupTx, NONCE_ACCOUNT_LENGTH, NONCE_RENT_LAMPORTS_FALLBACK, nonceSeeds, setupCost, type NonceSeed } from '@/shared/nonce'
+import { CLUSTERS, clusterMint, GIFT_TOKENS, type Cluster } from '@/shared/tokens'
 import { SimTransport, type Neighbour, type Transport } from './transport'
 
-export const RPC_URL = 'https://api.devnet.solana.com'
-export const connection = new Connection(RPC_URL, 'confirmed')
+/** Release builds start on mainnet; EXPO_PUBLIC_DEFAULT_CLUSTER=devnet makes a judge/demo build. Switchable in Settings. */
+export const DEFAULT_CLUSTER: Cluster = process.env.EXPO_PUBLIC_DEFAULT_CLUSTER === 'devnet' ? 'devnet' : 'mainnet-beta'
+
+/**
+ * Solana JSON-RPC goes through the Red Pocket API (/api/rpc/<cluster>) so no RPC provider key ships in the APK.
+ * The API forwards reads and already-signed Red Pocket transactions only. No websockets: confirmations are polled.
+ */
+export function rpcUrl(cluster: Cluster = state.settings.cluster) {
+  return `${state.settings.proxyUrl}/api/rpc/${cluster}`
+}
+const connections = new Map<string, Connection>()
+export function connectionFor(cluster: Cluster = state.settings.cluster): Connection {
+  const url = rpcUrl(cluster)
+  let c = connections.get(url)
+  if (!c) {
+    c = new Connection(url, { commitment: 'confirmed', disableRetryOnRateLimit: true })
+    connections.set(url, c)
+  }
+  return c
+}
+export const clusterLabel = (c: Cluster = state.settings.cluster) => CLUSTERS[c].label
 
 export type Signed = { body: string; sig: string; signer: string; minis?: Record<string, Signed> }
 import type { Hop, Packet } from '@/shared/gift'
 export type { Hop, Packet }
 
 /**
- * Red Pocket API (Go backend: signed CoinGecko passports + setup sponsorship). Release builds default to the
+ * Red Pocket API (Go backend: signed CoinGecko passports, Solana RPC relay, devnet faucet). Release builds default to the
  * hosted instance. Override at build time with EXPO_PUBLIC_API_URL, at run time in Settings, or with
  * redpocket://config?proxy=http://localhost:8790 for the emulator demo.
  */
@@ -46,7 +66,9 @@ export type PacketRecord = {
   opened?: boolean
   firstSeen: number
 }
-export type NonceSlot = { account: string; value: string | null; state: 'ready' | 'used'; giftId?: string }
+/** cluster missing = devnet (kits made before the network switch existed). seed set = created by this wallet (closable). */
+export type NonceSlot = { account: string; value: string | null; state: 'ready' | 'used'; giftId?: string; cluster?: Cluster; seed?: string }
+const slotCluster = (n: NonceSlot): Cluster => n.cluster ?? 'devnet'
 export type Peer = Neighbour & { wallet?: string; receiving?: boolean; online?: boolean; seen: number }
 export type PassportState = {
   signed: Signed
@@ -58,7 +80,7 @@ export type PassportState = {
 
 export type State = {
   me: { id: string; name: string }
-  settings: { proxyUrl: string; simUrl: string; transport: 'sim' | 'nearby' | 'off' }
+  settings: { proxyUrl: string; simUrl: string; transport: 'sim' | 'nearby' | 'off'; cluster: Cluster }
   online: boolean
   onlineCheckedAt: number
   transportStatus: string
@@ -66,7 +88,7 @@ export type State = {
   receiving: boolean
   passport: PassportState | null
   nonces: NonceSlot[]
-  balances: Record<string, string> // devnet mint ('native' for SOL) -> raw amount
+  balances: Record<string, string> // mint on the current cluster ('native' for SOL) -> raw amount
   balancesAt: number
   peers: Peer[]
   packets: Record<string, PacketRecord>
@@ -76,7 +98,7 @@ export type State = {
 
 const DEFAULTS: State = {
   me: { id: '', name: '' },
-  settings: { proxyUrl: DEFAULT_API_URL, simUrl: 'ws://localhost:8791', transport: 'sim' },
+  settings: { proxyUrl: DEFAULT_API_URL, simUrl: 'ws://localhost:8791', transport: 'sim', cluster: DEFAULT_CLUSTER },
   online: false,
   onlineCheckedAt: 0,
   transportStatus: 'off',
@@ -138,7 +160,10 @@ export async function boot() {
   if (state.ready) return
   try {
     const raw = await AsyncStorage.getItem(KEY)
-    if (raw) state = { ...state, ...JSON.parse(raw) }
+    if (raw) {
+      const saved = JSON.parse(raw)
+      state = { ...state, ...saved, settings: { ...DEFAULTS.settings, ...(saved.settings ?? {}) } }
+    }
   } catch {}
   if (!state.me.id) state = { ...state, me: { id: randomId(), name: NAMES[Math.floor(Math.random() * NAMES.length)] } }
   set({ ready: true, peers: [] })
@@ -176,8 +201,14 @@ export function restartTransport() {
 }
 
 export function updateSettings(patch: Partial<State['settings']>) {
+  const clusterChanged = patch.cluster && patch.cluster !== state.settings.cluster
   set((s) => ({ settings: { ...s.settings, ...patch } }))
   if (patch.transport || patch.simUrl) restartTransport()
+  if (clusterChanged || patch.proxyUrl) {
+    set({ balances: {}, balancesAt: 0, online: false })
+    if (clusterChanged) log(`Network: Solana ${clusterLabel()}`)
+    checkOnline()
+  }
 }
 export function rename(name: string) {
   set((s) => ({ me: { ...s.me, name: name.trim().slice(0, 16) || s.me.name } }))
@@ -200,19 +231,19 @@ async function checkOnline() {
   try {
     const ctrl = new AbortController()
     const t = setTimeout(() => ctrl.abort(), 3000)
-    const res = await fetch(RPC_URL, {
+    const res = await fetch(rpcUrl(), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getHealth' }),
       signal: ctrl.signal,
     })
     clearTimeout(t)
-    ok = res.ok
+    ok = res.ok && !(await res.json()).error
   } catch {}
   const was = state.online
   set({ online: ok, onlineCheckedAt: Date.now() })
   if (ok !== was) {
-    log(ok ? 'Internet is back: Solana devnet reachable' : 'Offline: Solana devnet unreachable')
+    log(ok ? `Internet is back: Solana ${clusterLabel()} reachable` : `Offline: Solana ${clusterLabel()} unreachable`)
     sayHello()
     if (ok) {
       refreshOnline().catch(() => {})
@@ -250,16 +281,22 @@ export function passportData() {
   return JSON.parse(state.passport.signed.body)
 }
 
+export const myNonces = (s: State = state) => s.nonces.filter((n) => slotCluster(n) === s.settings.cluster)
+
 async function refreshNonces() {
-  if (!state.nonces.length) return
-  const infos = await connection.getMultipleAccountsInfo(state.nonces.map((n) => new PublicKey(n.account)))
+  const cluster = state.settings.cluster
+  const mine = myNonces()
+  if (!mine.length) return
+  const infos = await connectionFor(cluster).getMultipleAccountsInfo(mine.map((n) => new PublicKey(n.account)))
+  const byAccount = new Map(mine.map((n, i) => [n.account, infos[i]]))
   set((s) => ({
-    nonces: s.nonces.map((n, i) => {
-      const info = infos[i]
+    nonces: s.nonces.map((n) => {
+      if (slotCluster(n) !== cluster || !byAccount.has(n.account)) return n
+      const info = byAccount.get(n.account)
       if (!info) return n
       const value = NonceAccount.fromAccountData(info.data).nonce
       // A used slot becomes ready again once its nonce value has moved on (gift landed or was revoked).
-      if (n.state === 'used' && value !== n.value) return { account: n.account, value, state: 'ready' }
+      if (n.state === 'used' && value !== n.value) return { account: n.account, value, state: 'ready', cluster: n.cluster, seed: n.seed }
       return { ...n, value }
     }),
   }))
@@ -267,6 +304,8 @@ async function refreshNonces() {
 
 async function refreshBalances() {
   if (!state.wallet) return
+  const cluster = state.settings.cluster
+  const connection = connectionFor(cluster)
   const owner = new PublicKey(state.wallet)
   const balances: Record<string, string> = {}
   balances.native = String(await connection.getBalance(owner))
@@ -277,41 +316,117 @@ async function refreshBalances() {
     const info = a.account.data.parsed.info
     balances[info.mint] = String(BigInt(balances[info.mint] ?? '0') + BigInt(info.tokenAmount.amount))
   }
-  set({ balances, balancesAt: Date.now() })
+  if (cluster === state.settings.cluster) set({ balances, balancesAt: Date.now() })
 }
 
-// ---------------------------------------------------------------- setup (online)
-export async function requestSetup(wallet: string) {
-  const res = await fetch(`${state.settings.proxyUrl}/api/setup`, {
+// ---------------------------------------------------------------- offline kit (online, non-custodial)
+/** Poll until confirmed (the RPC proxy has no websocket). Throws on a failed or expired transaction. */
+async function confirmPolled(connection: Connection, signature: string, lastValidBlockHeight: number) {
+  for (let i = 0; i < 60; i++) {
+    const st = (await connection.getSignatureStatuses([signature])).value[0]
+    if (st?.err) throw new Error(`transaction failed: ${JSON.stringify(st.err)}`)
+    if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) return st.slot
+    if (i % 5 === 4 && (await connection.getBlockHeight('confirmed')) > lastValidBlockHeight) throw new Error('transaction expired')
+    await new Promise((res) => setTimeout(res, 1500))
+  }
+  throw new Error('not confirmed in time')
+}
+
+async function sendSigned(signed: { serialize(): Uint8Array }, cluster: Cluster, lastValidBlockHeight: number) {
+  const connection = connectionFor(cluster)
+  const sig = await connection.sendRawTransaction(signed.serialize(), { maxRetries: 5 })
+  await confirmPolled(connection, sig, lastValidBlockHeight)
+  return sig
+}
+
+/** Up-front price of an offline kit on the current cluster: nonce rent (refundable) + one signature fee. */
+export async function kitCost(count = 3) {
+  let rent = NONCE_RENT_LAMPORTS_FALLBACK
+  try {
+    rent = await connectionFor().getMinimumBalanceForRentExemption(NONCE_ACCOUNT_LENGTH)
+  } catch {}
+  return { count, rentEach: rent, ...setupCost(count, rent) }
+}
+
+export type KitPlan = { cluster: Cluster; tx: VersionedTransaction; seeds: NonceSeed[]; lastValidBlockHeight: number; cost: Awaited<ReturnType<typeof kitCost>> }
+
+/** Build the kit transaction: the giver's wallet pays rent + fee and is the only signer. Nothing is custodial. */
+export async function prepareKit(wallet: string, count = 3): Promise<KitPlan> {
+  const cluster = state.settings.cluster
+  const cost = await kitCost(count)
+  const { blockhash, lastValidBlockHeight } = await connectionFor(cluster).getLatestBlockhash('confirmed')
+  const seeds = nonceSeeds(wallet, count, randomId())
+  const tx = buildNonceSetupTx({ wallet, seeds, rentLamports: cost.rentEach, blockhash })
+  return { cluster, tx, seeds, lastValidBlockHeight, cost }
+}
+
+export async function finishKit(signed: { serialize(): Uint8Array }, plan: KitPlan) {
+  const sig = await sendSigned(signed, plan.cluster, plan.lastValidBlockHeight)
+  const fresh: NonceSlot[] = plan.seeds.map((s) => ({ account: s.address, seed: s.seed, cluster: plan.cluster, value: null, state: 'ready' }))
+  set((s) => ({ nonces: [...s.nonces, ...fresh] }))
+  await refreshOnline()
+  log(`Offline kit ready on ${clusterLabel(plan.cluster)}: ${fresh.length} durable nonces, setup tx ${sig.slice(0, 8)}…`)
+  return sig
+}
+
+export type ClosePlan = { cluster: Cluster; tx: VersionedTransaction; accounts: { address: string; lamports: number }[]; lastValidBlockHeight: number; refundLamports: number }
+
+/**
+ * Close the wallet's unused nonce accounts and withdraw their rent back to the wallet. Slots holding a gift that has
+ * not settled are kept: closing them would cancel that gift.
+ */
+export async function prepareClose(wallet: string): Promise<ClosePlan | null> {
+  const cluster = state.settings.cluster
+  const connection = connectionFor(cluster)
+  const candidates = myNonces().filter((n) => n.state === 'ready')
+  if (!candidates.length) return null
+  const infos = await connection.getMultipleAccountsInfo(candidates.map((n) => new PublicKey(n.account)))
+  const accounts: ClosePlan['accounts'] = []
+  candidates.forEach((n, i) => {
+    const info = infos[i]
+    if (!info) return
+    const data = NonceAccount.fromAccountData(info.data)
+    if (data.authorizedPubkey.toBase58() === wallet) accounts.push({ address: n.account, lamports: info.lamports })
+  })
+  if (!accounts.length) return null
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed')
+  const tx = buildNonceCloseTx({ wallet, accounts: accounts.slice(0, 20), blockhash })
+  const used = accounts.slice(0, 20)
+  return { cluster, tx, accounts: used, lastValidBlockHeight, refundLamports: used.reduce((a, b) => a + b.lamports, 0) }
+}
+
+export async function finishClose(signed: { serialize(): Uint8Array }, plan: ClosePlan) {
+  const sig = await sendSigned(signed, plan.cluster, plan.lastValidBlockHeight)
+  const closed = new Set(plan.accounts.map((a) => a.address))
+  set((s) => ({ nonces: s.nonces.filter((n) => !(slotCluster(n) === plan.cluster && closed.has(n.account))) }))
+  await refreshOnline()
+  log(`Closed ${closed.size} nonce accounts, ${(plan.refundLamports / 1e9).toFixed(6)} SOL rent back to your wallet (${sig.slice(0, 8)}…)`)
+  return sig
+}
+
+/** Devnet only: test SOL + test USDC from the shared faucet, in a transaction the wallet co-signs. */
+export async function requestDevnetFunds(wallet: string) {
+  if (state.settings.cluster !== 'devnet') throw new Error('Test funds exist only on devnet')
+  const res = await fetch(`${state.settings.proxyUrl}/api/devnet/fund`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ wallet, nonces: 3 }),
+    body: JSON.stringify({ wallet }),
   })
   const data = await res.json()
-  if (!res.ok) throw new Error(data.error ?? 'setup failed')
-  return data as { setupTx: string; nonceAccounts: string[]; nonceSignature: string; mirrorSignature: string; passport: Signed; lastValidBlockHeight: number }
+  if (!res.ok) throw new Error(data.error ?? 'devnet faucet failed')
+  return data as { tx: string; lastValidBlockHeight: number; solGrant: number }
 }
 
-export async function finishSetup(signed: { serialize(): Uint8Array }, data: Awaited<ReturnType<typeof requestSetup>>) {
-  // MWA may hand back a legacy Transaction or a VersionedTransaction; the blockhash is the one we were given.
-  const blockhash = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(data.setupTx, 'base64'))).message.recentBlockhash
-  const sig = await connection.sendRawTransaction(signed.serialize())
-  await connection.confirmTransaction(
-    { signature: sig, blockhash, lastValidBlockHeight: data.lastValidBlockHeight },
-    'confirmed',
-  )
-  const fresh = data.nonceAccounts.map((account) => ({ account, value: null, state: 'ready' as const }))
-  set((s) => ({ nonces: [...s.nonces, ...fresh] }))
-  const v = verifyPassport(data.passport)
-  if (v.ok) set({ passport: { signed: data.passport, fetchedAt: v.passport.fetchedAt, source: 'proxy', receivedAt: Date.now() } })
-  await refreshOnline()
-  log(`Offline kit ready: ${fresh.length} durable nonces, setup tx ${sig.slice(0, 8)}…`)
+export async function finishDevnetFunds(signed: { serialize(): Uint8Array }, data: { lastValidBlockHeight: number; solGrant: number }) {
+  const sig = await sendSigned(signed, 'devnet', data.lastValidBlockHeight)
+  await refreshBalances()
+  log(`Devnet test funds received: ${data.solGrant} SOL + test USDC (${sig.slice(0, 8)}…)`)
   return sig
 }
 
 // ---------------------------------------------------------------- giving (works offline)
 export function readyNonce() {
-  return state.nonces.find((n) => n.state === 'ready' && n.value)
+  return myNonces().find((n) => n.state === 'ready' && n.value)
 }
 
 export function buildGift(input: { to: string; symbol: string; amount: number; usd: number; greeting: string }) {
@@ -324,20 +439,23 @@ export function buildGift(input: { to: string; symbol: string; amount: number; u
   const mini = passport?.minis?.[input.symbol]
   if (!passport || !mini) throw new Error('No CoinGecko price passport yet. Fetch one while online.')
   const entry = JSON.parse(mini.body).tokens[0]
+  const cluster = state.settings.cluster
+  const mint = clusterMint(token, cluster)
   const amountRaw = BigInt(Math.floor(input.amount * 10 ** token.decimals))
-  const have = BigInt(state.balances[token.devnetMint] ?? '0')
+  const have = BigInt(state.balances[mint] ?? '0')
   if (amountRaw > have) throw new Error(`Not enough ${token.symbol} in this wallet`)
   const memo = giftMemo({ usd: input.usd, rate: entry.priceUsd, snap: snapshotHash(mini), msg: input.greeting })
   const tx = buildGiftTx({
     from: state.wallet,
     to: input.to,
-    token,
+    mint,
+    decimals: token.decimals,
     amountRaw,
     nonceAccount: nonce.account,
     nonceValue: nonce.value!,
     memo,
   })
-  return { tx, nonce, mini, token, amountRaw }
+  return { tx, nonce, mini, token, amountRaw, mint, cluster }
 }
 
 /** Called right after MWA signTransactions returns. The nonce slot is burned locally before anything leaves. */
@@ -353,13 +471,14 @@ export function handOver(
     from: { name: state.me.name, wallet: state.wallet ?? undefined },
     to: { name: target.name, wallet: target.wallet },
     symbol: built.token.symbol,
+    cluster: built.cluster,
   })
   packet.hopPath = [{ peer: state.me.id, name: state.me.name, online: state.online, at: now() }]
   set((s) => ({
     nonces: s.nonces.map((n) => (n.account === built.nonce.account ? { ...n, state: 'used', giftId: packet.id } : n)),
     balances: {
       ...s.balances,
-      [built.token.devnetMint]: String(BigInt(s.balances[built.token.devnetMint] ?? '0') - built.amountRaw),
+      [built.mint]: String(BigInt(s.balances[built.mint] ?? '0') - built.amountRaw),
     },
     packets: { ...s.packets, [packet.id]: { packet, role: 'giver', status: 'carrying', forwardedTo: [], firstSeen: Date.now() } },
   }))
@@ -516,6 +635,8 @@ async function submit(id: string) {
     // Attach a fresh CoinGecko quote for the settlement receipt (never touches signedTx).
     const fresh = await fetchPassport()
     const mini = fresh?.signed.minis?.[r.packet.meta.symbol ?? '']
+    const cluster: Cluster = r.packet.cluster ?? 'devnet'
+    const connection = connectionFor(cluster)
     const raw = Buffer.from(r.packet.signedTx, 'base64')
     let signature = inspectGiftTx(r.packet.signedTx).signature
     let err: string | undefined
@@ -557,7 +678,7 @@ async function submit(id: string) {
         : null,
       latestQuote: mini ?? null,
     }
-    log(status === 'confirmed' ? `Settled ${id.slice(0, 6)}… on devnet (slot ${slot})` : `Submit failed: ${receipt.err}`)
+    log(status === 'confirmed' ? `Settled ${id.slice(0, 6)}… on ${clusterLabel(cluster)} (slot ${slot})` : `Submit failed: ${receipt.err}`)
     acceptReceipt(receipt, state.me.id)
   } finally {
     submitting.delete(id)
@@ -606,8 +727,9 @@ export function tokenAta(owner: string, mint: string) {
   return getAssociatedTokenAddressSync(new PublicKey(mint), new PublicKey(owner), true).toBase58()
 }
 
+/** Clears local history. Nonce accounts are kept: they hold the wallet's rent and can still be closed for a refund. */
 export function resetLocalData() {
-  set({ packets: {}, log: [], nonces: [], balances: {}, passport: null })
+  set({ packets: {}, log: [], balances: {}, passport: null })
 }
 
 /** Base58 address of an MWA account; cached authorizations may hold a string or a PublicKey. */

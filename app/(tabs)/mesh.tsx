@@ -33,7 +33,7 @@ export default function MeshScreen() {
           <T small>Google Play services Nearby Connections (Bluetooth, BLE, Wi-Fi), strategy P2P_CLUSTER. Real radios; no host computer involved.</T>
         ) : null}
         <T small muted>
-          This phone: {online ? 'online (relays submit to Solana devnet)' : 'offline (stores and forwards)'}
+          This phone: {online ? 'online (submits each envelope to the Solana network it was signed for)' : 'offline (stores and forwards)'}
         </T>
       </Card>
 

@@ -3,7 +3,7 @@
 /** ed25519 public key of the backend's price-passport signer (pinned in the app). */
 export const PASSPORT_PUBKEY = '9mJ2ezB1g5MkMwXfuwLeNLfTm5Nf2r1v7iQ7g8JUmyYf'
 
-/** Venue key: pays setup fees and nonce-account rent on devnet. */
+/** Devnet-only venue key: funds the devnet test-SOL grant and pays the test-USDC faucet fee. Never used on mainnet. */
 export const VENUE_PUBKEY = 'EpTyedL39NPgeKbtBR62hABdyLiEjhkmMtbz5znFKg3T'
 
 export const TEST_USDC_MINT = 'EFro9X1hsDcxiGkefaUKZraSDdSXwQP77Yn42aTSrTgS'
@@ -50,4 +50,33 @@ export function tokenByDevnetMint(mint: string): GiftToken | undefined {
 }
 export function tokenBySymbol(symbol: string): GiftToken | undefined {
   return GIFT_TOKENS.find((t) => t.symbol === symbol)
+}
+
+/** Solana clusters the app can run on. Mainnet is the release default; devnet stays available for judges. */
+export type Cluster = 'mainnet-beta' | 'devnet'
+export const CLUSTERS: Record<Cluster, { label: string; mwaChain: 'solana:mainnet' | 'solana:devnet'; explorerSuffix: string; testFaucet: boolean }> = {
+  'mainnet-beta': { label: 'Mainnet', mwaChain: 'solana:mainnet', explorerSuffix: '', testFaucet: false },
+  devnet: { label: 'Devnet', mwaChain: 'solana:devnet', explorerSuffix: '?cluster=devnet', testFaucet: true },
+}
+export const USDC_MAINNET_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+
+/** The mint a gift uses on a cluster: 'native' for SOL, real USDC on mainnet, test USDC on devnet. */
+export function clusterMint(t: Pick<GiftToken, 'mainnetMint' | 'devnetMint'>, cluster: Cluster): string {
+  if (t.devnetMint === 'native') return 'native'
+  return cluster === 'mainnet-beta' ? t.mainnetMint : t.devnetMint
+}
+
+/** Find a token by the mint seen in a transfer, on either cluster. */
+export function tokenByAnyMint(mint: string): GiftToken | undefined {
+  return GIFT_TOKENS.find((t) => t.devnetMint === mint || (t.devnetMint !== 'native' && t.mainnetMint === mint))
+}
+
+export function explorerTx(signature: string, cluster: Cluster): string {
+  return `https://explorer.solana.com/tx/${signature}${CLUSTERS[cluster].explorerSuffix}`
+}
+
+/** What the wallet actually holds on a cluster (the signed passport names the devnet stand-ins). */
+export function tokenLabel(t: { symbol: string; name: string }, cluster: Cluster): string {
+  if (cluster === 'devnet') return t.name
+  return t.symbol === 'SOL' ? 'SOL' : `${t.symbol} (mainnet)`
 }

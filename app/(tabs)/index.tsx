@@ -37,7 +37,7 @@ export default function GiveScreen() {
       {!account ? (
         <Card tone="gold">
           <H>Connect your wallet</H>
-          <T small>Red Pocket signs gifts with your own wallet through Mobile Wallet Adapter. Devnet only.</T>
+          <T small>Red Pocket signs gifts with your own wallet through Mobile Wallet Adapter. Red Pocket never holds your funds.</T>
           <Btn title="Connect wallet" icon="account-balance-wallet" onPress={() => connect().catch((e) => setErr(String(e?.message ?? e)))} />
         </Card>
       ) : null}

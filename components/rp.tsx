@@ -77,8 +77,10 @@ export function StatusStrip() {
   const tStatus = useEngine((st) => st.transportStatus)
   const peers = useEngine((st) => st.peers.length)
   const name = useEngine((st) => st.me.name)
+  const cluster = useEngine((st) => st.settings.cluster)
   return (
     <View style={s.strip}>
+      <Pill color={cluster === 'mainnet-beta' ? '#0B7A3B' : '#5B3FA0'} text={cluster === 'mainnet-beta' ? 'Mainnet' : 'Devnet'} icon="public" />
       <Pill color={online ? C.green : C.amber} text={online ? 'Online' : 'Offline'} icon={online ? 'cloud-done' : 'cloud-off'} />
       <Pill
         color={transport === 'sim' ? '#5B3FA0' : C.redDark}

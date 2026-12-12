@@ -3,7 +3,7 @@ import { TextInput, View } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { Btn, C, Card, Chip, H, Screen, T, short } from '@/components/rp'
 import { addressOf, fetchPassport, rename, resetLocalData, updateSettings, useEngine } from '@/lib/engine'
-import { PASSPORT_PUBKEY } from '@/shared/tokens'
+import { CLUSTERS, PASSPORT_PUBKEY, USDC_MAINNET_MINT } from '@/shared/tokens'
 
 const input = { borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, fontSize: 15, color: C.ink, backgroundColor: C.paper }
 
@@ -15,7 +15,20 @@ export default function SettingsScreen() {
   const [proxy, setProxy] = useState(settings.proxyUrl)
   const [sim, setSim] = useState(settings.simUrl)
   return (
-    <Screen title="Settings" subtitle="Devnet only. No keys live in this app.">
+    <Screen title="Settings" subtitle="No keys live in this app. Your wallet signs everything.">
+      <Card>
+        <H>Network</H>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Chip label="Mainnet" sub="real SOL + USDC" active={settings.cluster === 'mainnet-beta'} onPress={() => updateSettings({ cluster: 'mainnet-beta' })} />
+          <Chip label="Devnet" sub="test funds" active={settings.cluster === 'devnet'} onPress={() => updateSettings({ cluster: 'devnet' })} />
+        </View>
+        <T small muted>
+          {settings.cluster === 'mainnet-beta'
+            ? `Real money. Gifts move SOL or USDC (${short(USDC_MAINNET_MINT, 4)}) from your wallet; your wallet pays nonce rent and fees. Red Pocket never holds funds.`
+            : 'Devnet: free test SOL and test USDC from the in-app faucet. Use this to try Red Pocket without real money.'}
+        </T>
+        <T small muted>Offline kits and balances are kept per network. Now on Solana {CLUSTERS[settings.cluster].label}.</T>
+      </Card>
       <Card>
         <H>Wallet (Mobile Wallet Adapter)</H>
         <T small muted>{account ? addressOf(account) : 'Not connected'}</T>
@@ -55,7 +68,7 @@ export default function SettingsScreen() {
       </Card>
       <Card>
         <H>Local data</H>
-        <T small muted>Clears envelopes, receipts, nonce slots and cached prices on this phone (nothing on-chain changes).</T>
+        <T small muted>Clears envelopes, receipts and cached prices on this phone (nothing on-chain changes). Nonce accounts stay listed so their rent can still be reclaimed.</T>
         <Btn title="Reset local data" kind="ghost" onPress={resetLocalData} />
       </Card>
     </Screen>

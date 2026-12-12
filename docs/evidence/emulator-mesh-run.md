@@ -74,3 +74,39 @@ physical phones.
 The durable nonce account `J7VeEp…` was reused by design. Lan was briefly online between the two runs, saw that
 the nonce had advanced on chain after gift 1 landed, and marked that slot ready with the new value (`lib/engine.ts`,
 refresh). A used slot is never reused before the chain shows the advance.
+
+---
+
+# Run 3: non-custodial kit, API relay, network switch (2026-12-13, devnet)
+
+Rebuilt release APK (mainnet is the default cluster; the phones were switched to **Devnet** with
+`redpocket://config?cluster=devnet&transport=sim&proxy=http://localhost:8790`). Every Solana call from the app now
+goes through the Go API's RPC proxy `/api/rpc/devnet`, which forwards allow-listed reads and relays only
+already-signed transactions that carry a `redpocket:` memo and call System/Token/ATA/Memo/ComputeBudget only.
+"Offline" therefore means "cannot reach the API": the `adb reverse tcp:8790` rule was removed on Lan and Bao (and the
+API restarted to drop kept-alive sockets) while their simulated radio (8791) stayed up. Chi kept the rule (online).
+
+All signatures below are finalized on devnet (checked with `getSignaturesForAddress`).
+
+1. Lan had three nonce accounts from the earlier venue-sponsored setup (authority = Lan's wallet). **Close 3 nonce
+   accounts · reclaim rent**, signed in the Fake Wallet. Wallet 0.6256 → 0.6272 SOL.
+   `43CTbjzfiTsAsyYnRDSesTfFaVc3Am2MPdM8hbGgRYPko5RpSdbQF1Rp1qqjYDpKCBMpd1aQxUiSMq2NP6ffGhy3` (memo `redpocket:close`)
+2. Before setup the card showed the cost, read live from the RPC: *"3 envelopes: your wallet pays 0.001607 SOL rent
+   (0.000536 SOL each, refundable when you close them) + 0.000005 SOL fee. Red Pocket never holds your funds."*
+   (screenshot `07-wallet-paid-kit-rent.png`). **Prepare offline kit**: one wallet signature, wallet pays rent + fee.
+   `1qG8ERYVod2c4jhejqwApcGCfy17SSNsEaJYv2AscoeUgnv9mhKk4YAGDNcL6GBXnSJq7QrPgUgPwWQef5nrC3N` (memo `redpocket:nonces`)
+3. Lan and Bao offline. Lan dropped **$5 in SOL** to Bao (signed offline). Bao relayed to Chi, Chi submitted through
+   the API relay, and the receipt came back via Bao to Lan:
+   `2Ab2eH7zWJTSUTnKrPDdabkawNPvv6G5recuedPD5AaChUYGuNEftMoWCWu3hS9dRCzVjKaiJAwba5VKh1iYxvsS` (slot 532391126,
+   memo `redpocket:v1 usd=5.00 rate=57.54 snap=64b084d6270c518e20344d9039b87825 msg=Happy Lunar New Year!`).
+   Screenshot `08-relay-settled-devnet.png`: "Confirmed on Devnet", Lan (offline) → Bao (offline) → Chi (online) → Solana.
+4. Chi: **Get devnet test SOL + test USDC** (devnet-only button), connect + co-sign in the Fake Wallet. Wallet 0 → 0.4 SOL.
+   `2fDVWZkKyscPqfdYWsykD2xu4KXrKnrqpPKHgRHWam4dxoLgnznbQNo7jHGTcuEieeB15bdja9U2y195Pgchr4g` (memo `redpocket:devnet-fund`)
+5. Lan back online, then **Close 3 nonce accounts · reclaim rent** on the wallet-paid kit. Wallet 0.5387 → 0.5403 SOL.
+   `B4dYXgnaMD419HqEaCKXX3dB76uNKqVvrCypcAWxegQCN6cQRcLVVK2MAodYX7Wp1qsJEAozVit23NFGttFbhYP` (memo `redpocket:close`)
+6. Network switch: Settings → **Mainnet**. The badge turns to *Mainnet*, the devnet faucet button disappears, and the
+   phone shows *Offline* because the local API had no `MAINNET_RPC_URL` (`/api/rpc/mainnet-beta` answers 503).
+   Screenshots `09-network-switch.png`, `10-mainnet-badge-no-faucet.png`. After `pm clear`, a fresh start opens on
+   **Mainnet** (the release default).
+
+Not done here: any mainnet transaction. No mainnet RPC was configured, and no agent spends real funds.

@@ -11,7 +11,7 @@ import {
 } from '@solana/spl-token'
 import bs58 from 'bs58'
 import { verifyPassport, type Passport, type Signed, type TokenEntry } from './passport'
-import type { GiftToken } from './tokens'
+import type { Cluster } from './tokens'
 
 export const MEMO_PROGRAM_ID = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
@@ -50,6 +50,8 @@ export type PartyRef = { name?: string; wallet?: string }
 export type Packet = {
   v: 1
   id: string
+  /** Which chain the signed transaction is for; relays settle it there. Missing means devnet (v1 packets). */
+  cluster?: Cluster
   signedTx: string
   priceSnapshot: Signed
   hopPath: Hop[]
@@ -88,7 +90,9 @@ export function parseGiftMemo(text: string | null | undefined): GiftMemo | null 
 export function buildGiftTx(p: {
   from: string
   to: string
-  token: Pick<GiftToken, 'devnetMint' | 'decimals'>
+  /** 'native' for SOL, otherwise the SPL mint on the target cluster */
+  mint: string
+  decimals: number
   amountRaw: bigint | number | string
   nonceAccount: string
   nonceValue: string
@@ -99,15 +103,15 @@ export function buildGiftTx(p: {
   const ixs: TransactionInstruction[] = [
     SystemProgram.nonceAdvance({ noncePubkey: new PublicKey(p.nonceAccount), authorizedPubkey: fromPk }),
   ]
-  if (p.token.devnetMint === 'native') {
+  if (p.mint === 'native') {
     ixs.push(SystemProgram.transfer({ fromPubkey: fromPk, toPubkey: toPk, lamports: BigInt(p.amountRaw) }))
   } else {
-    const mint = new PublicKey(p.token.devnetMint)
+    const mint = new PublicKey(p.mint)
     const src = getAssociatedTokenAddressSync(mint, fromPk, true)
     const dst = getAssociatedTokenAddressSync(mint, toPk, true)
     ixs.push(
       createAssociatedTokenAccountIdempotentInstruction(fromPk, dst, toPk, mint),
-      createTransferCheckedInstruction(src, mint, dst, fromPk, BigInt(p.amountRaw), p.token.decimals),
+      createTransferCheckedInstruction(src, mint, dst, fromPk, BigInt(p.amountRaw), p.decimals),
     )
   }
   ixs.push(new TransactionInstruction({ programId: MEMO_PROGRAM_ID, keys: [], data: Buffer.from(p.memo, 'utf8') }))
@@ -178,11 +182,12 @@ export function paysOwner(transfer: Transfer | null | undefined, owner: string):
 }
 
 /** Wrap a signed gift and the snapshot that priced it into a relay packet. */
-export function makePacket(p: { signedTx: string; priceSnapshot: Signed; from?: PartyRef; to?: PartyRef; symbol?: string }): Packet {
+export function makePacket(p: { signedTx: string; priceSnapshot: Signed; from?: PartyRef; to?: PartyRef; symbol?: string; cluster?: Cluster }): Packet {
   const info = inspectGiftTx(p.signedTx)
   return {
     v: 1,
     id: info.signature,
+    cluster: p.cluster ?? 'devnet',
     signedTx: p.signedTx,
     priceSnapshot: p.priceSnapshot,
     hopPath: [],
@@ -216,7 +221,7 @@ export function verifyPacket(
   if (!snap.ok) errors.push(`price snapshot: ${snap.error}`)
   if (snap.ok && gift?.memo) {
     if (snapshotHash(packet.priceSnapshot) !== gift.memo.snap) errors.push('price snapshot does not match the on-chain memo commitment')
-    const entry = snap.passport.tokens.find((t) => t.devnetMint === gift?.transfer?.mint)
+    const entry = entryForMint(snap.passport.tokens, gift?.transfer?.mint)
     if (!entry) errors.push('snapshot does not price the gifted token')
     else if (fmtRate(entry.priceUsd) !== gift.memo.rateStr) errors.push('memo rate does not match the snapshot')
   }
@@ -232,13 +237,18 @@ export function verifyPacket(
   return { ok: fatal.length === 0, errors, gift, snapshot: snap.ok ? snap.passport : null, latest }
 }
 
+/** Passport entry for a transfer mint: SOL ('native'), test USDC on devnet or real USDC on mainnet. */
+export function entryForMint(tokens: TokenEntry[], mint: string | undefined): TokenEntry | undefined {
+  if (!mint) return undefined
+  return tokens.find((t) => t.devnetMint === mint || (t.devnetMint !== 'native' && t.mainnetMint === mint))
+}
+
 export type GiftValue = { symbol: string; amount: number; usd: number; fetchedAt: number; entry: TokenEntry }
 
 /** USD value of a gift from a passport, using the token entry for its devnet mint. */
 export function giftValue(gift: Pick<GiftInfo, 'transfer'> | null | undefined, passport: Passport | null | undefined): GiftValue | null {
   if (!gift?.transfer || !passport) return null
-  const mint = gift.transfer.mint
-  const entry = passport.tokens.find((t) => t.devnetMint === mint)
+  const entry = entryForMint(passport.tokens, gift.transfer.mint)
   if (!entry || !(entry.priceUsd > 0)) return null
   const amount = Number(gift.transfer.amountRaw) / 10 ** entry.decimals
   return { symbol: entry.symbol, amount, usd: amount * entry.priceUsd, fetchedAt: passport.fetchedAt, entry }

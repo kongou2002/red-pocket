@@ -4,11 +4,12 @@
 #   sudo install -m 0755 backend/bin/linux-amd64/redpocket-api /opt/redpocket/
 #   sudo install -d -m 0750 -o root -g redpocket /etc/redpocket
 #   sudo install -m 0640 -o root -g redpocket deploy/redpocket.env.example /etc/redpocket/redpocket.env   # then fill it in
-#   sudo install -m 0640 -o root -g redpocket <passport.json> <venue.json> /etc/redpocket/                 # devnet keys, never in git
+#   sudo install -m 0640 -o root -g redpocket <passport.json> <venue.json> /etc/redpocket/                 # passport signer + DEVNET faucet key, never in git
+#   Mainnet: set MAINNET_RPC_URL in redpocket.env. No mainnet keypair exists or is needed: the API holds no funds.
 #   sudo cp deploy/redpocket-api.service /etc/systemd/system/ && sudo systemctl daemon-reload
 #   sudo systemctl enable --now redpocket-api
 [Unit]
-Description=Red Pocket API (signed CoinGecko price passports + devnet setup sponsorship)
+Description=Red Pocket API (signed CoinGecko price passports, validated RPC relay, devnet faucet)
 After=network-online.target
 Wants=network-online.target
 

@@ -8,6 +8,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withS
 import QRCode from 'react-qr-code'
 import { giftValue, paysOwner, verifyPacket } from '@/shared/gift'
 import { checkEnvelope } from '@/shared/policy'
+import { CLUSTERS, explorerTx } from '@/shared/tokens'
 import { Attribution, Btn, C, Card, Check, H, HopPath, Screen, T, fmtAmount, fmtUsd, short } from '@/components/rp'
 import { markOpened, packetLink, useEngine } from '@/lib/engine'
 
@@ -136,7 +137,11 @@ function Opened({ r, v, wallet }: { r: any; v: ReturnType<typeof verifyPacket>; 
           </Text>
           <Text style={{ color: C.gold, fontSize: 22, fontWeight: '800' }}>{memo ? `worth ${fmtUsd(memo.usd)} at the tap` : ''}</Text>
           {memo ? <T small style={{ color: C.goldSoft }}>1 {atTap?.symbol ?? r.packet.meta.symbol} = ${memo.rateStr} (CoinGecko, committed in the memo)</T> : null}
-          <T small style={{ color: C.goldSoft }}>Devnet asset, priced from the real {atTap?.symbol ?? r.packet.meta.symbol} on CoinGecko</T>
+          <T small style={{ color: C.goldSoft }}>
+            {(r.packet.cluster ?? 'devnet') === 'devnet'
+              ? `Devnet test asset, priced from the real ${atTap?.symbol ?? r.packet.meta.symbol} on CoinGecko`
+              : `Real ${atTap?.symbol ?? r.packet.meta.symbol} on Solana Mainnet, priced on CoinGecko`}
+          </T>
         </Card>
       </Animated.View>
       <Card>
@@ -165,14 +170,14 @@ function Receipt({ r }: { r: any }) {
   if (!rc) {
     return (
       <T small muted>
-        {r.status === 'submitting' ? 'Submitting to Solana devnet…' : 'Waiting for a phone with internet. The envelope keeps hopping until one is found.'}
+        {r.status === 'submitting' ? `Submitting to Solana ${CLUSTERS[(r.packet.cluster ?? 'devnet') as keyof typeof CLUSTERS].label}…` : 'Waiting for a phone with internet. The envelope keeps hopping until one is found.'}
       </T>
     )
   }
   const delta = rc.valueAtSettlement ? rc.valueAtSettlement.usd - rc.valueAtTap.usd : null
   return (
     <View style={{ gap: 6 }}>
-      <Check pass={rc.status === 'confirmed'} label={rc.status === 'confirmed' ? `Confirmed on devnet, slot ${rc.slot}` : `Failed: ${rc.err}`} detail={`Submitted by ${rc.submittedBy.name}`} />
+      <Check pass={rc.status === 'confirmed'} label={rc.status === 'confirmed' ? `Confirmed on ${CLUSTERS[(r.packet.cluster ?? 'devnet') as keyof typeof CLUSTERS].label}, slot ${rc.slot}` : `Failed: ${rc.err}`} detail={`Submitted by ${rc.submittedBy.name}`} />
       <T small>Value at tap: {fmtUsd(rc.valueAtTap.usd)} at ${rc.valueAtTap.rate} (CoinGecko, {new Date(rc.valueAtTap.fetchedAt * 1000).toLocaleTimeString()})</T>
       {rc.valueAtSettlement ? (
         <T small>
@@ -180,7 +185,7 @@ function Receipt({ r }: { r: any }) {
           {delta != null ? `  ${delta >= 0 ? '+' : '-'}$${Math.abs(delta).toFixed(2)}` : ''}
         </T>
       ) : null}
-      <Pressable onPress={() => Linking.openURL(`https://explorer.solana.com/tx/${rc.signature}?cluster=devnet`)}>
+      <Pressable onPress={() => Linking.openURL(explorerTx(rc.signature, r.packet.cluster ?? 'devnet'))}>
         <T small style={{ color: C.red, textDecorationLine: 'underline' }}>
           {short(rc.signature, 10)} · open in Solana Explorer
         </T>

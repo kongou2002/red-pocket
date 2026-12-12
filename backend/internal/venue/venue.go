@@ -1,5 +1,5 @@
-// Package venue sponsors offline readiness on devnet: durable nonce accounts (authority = the giver's wallet)
-// and a setup transaction the giver signs through MWA. The venue never touches gifts themselves.
+// Package venue is the DEVNET-ONLY test faucet: a devnet SOL grant plus the shared test-USDC faucet, in one
+// transaction the giver co-signs through MWA. It is never configured for mainnet, where the API holds no funds.
 package venue
 
 import (
@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/gagliardetto/solana-go"
 	computebudget "github.com/gagliardetto/solana-go/programs/compute-budget"
@@ -101,70 +100,9 @@ func (v *Venue) compile(ctx context.Context, ixs []solana.Instruction, extra ...
 	return &Built{Tx: tx, Base64: b64, LastValidBlockHeight: bh.Value.LastValidBlockHeight}, nil
 }
 
-func (v *Venue) sendAndConfirm(ctx context.Context, b *Built) (solana.Signature, error) {
-	retries := uint(5)
-	sig, err := v.RPC.SendTransactionWithOpts(ctx, b.Tx, rpc.TransactionOpts{PreflightCommitment: rpc.CommitmentConfirmed, MaxRetries: &retries})
-	if err != nil {
-		return sig, err
-	}
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		st, err := v.RPC.GetSignatureStatuses(ctx, false, sig)
-		if err == nil && len(st.Value) == 1 && st.Value[0] != nil {
-			s := st.Value[0]
-			if s.Err != nil {
-				return sig, fmt.Errorf("transaction %s failed: %v", sig, s.Err)
-			}
-			if s.ConfirmationStatus == rpc.ConfirmationStatusConfirmed || s.ConfirmationStatus == rpc.ConfirmationStatusFinalized {
-				return sig, nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return sig, ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-	return sig, fmt.Errorf("transaction %s not confirmed in 60s", sig)
-}
-
-// CreateNonceAccounts creates count durable nonce accounts whose authority is wallet. The venue pays rent.
-// Only the wallet can advance them, so only the wallet can sign gifts that use them.
-func (v *Venue) CreateNonceAccounts(ctx context.Context, wallet solana.PublicKey, count int) (string, []string, error) {
-	rent, err := v.RPC.GetMinimumBalanceForRentExemption(ctx, NonceAccountSz, rpc.CommitmentConfirmed)
-	if err != nil {
-		return "", nil, err
-	}
-	var ixs []solana.Instruction
-	var keys []solana.PrivateKey
-	var accounts []string
-	for i := 0; i < count; i++ {
-		k, err := solana.NewRandomPrivateKey()
-		if err != nil {
-			return "", nil, err
-		}
-		keys = append(keys, k)
-		accounts = append(accounts, k.PublicKey().String())
-		ixs = append(ixs,
-			system.NewCreateAccountInstruction(rent, NonceAccountSz, solana.SystemProgramID, v.Pubkey(), k.PublicKey()).Build(),
-			system.NewInitializeNonceAccountInstruction(wallet, k.PublicKey(), solana.SysVarRecentBlockHashesPubkey, solana.SysVarRentPubkey).Build(),
-		)
-	}
-	ixs = append(ixs, memoIx("redpocket:nonces"))
-	b, err := v.compile(ctx, ixs, keys...)
-	if err != nil {
-		return "", nil, err
-	}
-	sig, err := v.sendAndConfirm(ctx, b)
-	if err != nil {
-		return "", nil, err
-	}
-	return sig.String(), accounts, nil
-}
-
-// BuildSetupTx is what the giver signs through MWA: a devnet SOL grant, the test-USDC faucet (the wallet is the
-// faucet's required signer) and a memo signed by the wallet. The venue pays the fee and signs first.
-func (v *Venue) BuildSetupTx(ctx context.Context, wallet solana.PublicKey, solLamports uint64) (*Built, error) {
+// BuildDevnetFundTx is what the giver co-signs through MWA on devnet: a test-SOL grant, the test-USDC faucet (the
+// wallet is the faucet's required signer) and a memo signed by the wallet. The venue pays the fee and signs first.
+func (v *Venue) BuildDevnetFundTx(ctx context.Context, wallet solana.PublicKey, solLamports uint64) (*Built, error) {
 	dest, _, err := solana.FindAssociatedTokenAddress(wallet, TestUSDCMint)
 	if err != nil {
 		return nil, err
@@ -192,6 +130,6 @@ func (v *Venue) BuildSetupTx(ctx context.Context, wallet solana.PublicKey, solLa
 		system.NewTransferInstruction(solLamports, v.Pubkey(), wallet).Build(),
 		ataIdempotent,
 		faucet,
-		memoIx("redpocket:setup", wallet),
+		memoIx("redpocket:devnet-fund", wallet),
 	})
 }
