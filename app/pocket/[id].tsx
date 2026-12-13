@@ -336,9 +336,6 @@ function LinkJoin({ id }: { id: string }) {
         opened={false}
         onLanded={() => {}}
         hostName={lp?.host ?? 'Someone'}
-        claims={lp?.claims.filter((c) => c.status === 'paid').map((c) => ({ name: c.name, usd: c.usd ?? 0 }))}
-        n={lp?.n}
-        totalUsd={lp?.totalUsd}
       />
     )
   }
@@ -363,7 +360,7 @@ function LinkJoin({ id }: { id: string }) {
             {Array.from({ length: lp.n }, (_, i) =>
               i < usedSlots ? (
                 <View key={i} style={{ width: 42, height: 42, borderRadius: 999, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ fontFamily: F.xb, fontSize: 14, color: C.text }}>{i >= usedSlots - lp.claims.length ? initial(lp.claims[i - (usedSlots - lp.claims.length)].name) : '·'}</Text>
+                  <View style={{ width: 10, height: 10, borderRadius: 999, backgroundColor: C.muted }} />
                 </View>
               ) : (
                 <View key={i} style={{ width: 42, height: 42, borderRadius: 999, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.line }} />

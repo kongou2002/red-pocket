@@ -226,24 +226,18 @@ func (s *Store) Register(ip string, q RegisterReq) (*Public, error) {
 	return p.public(), nil
 }
 
-type PublicClaim struct {
-	Name   string  `json:"name"`
-	Status string  `json:"status"`
-	USD    float64 `json:"usd,omitempty"`
-}
-
+// Public is what anyone with the link can read: counts only, never claimant names or wallets.
 type Public struct {
-	ID         string        `json:"id"`
-	Cluster    string        `json:"cluster"`
-	Host       string        `json:"host"`
-	Symbol     string        `json:"symbol"`
-	TotalUSD   float64       `json:"totalUsd"`
-	N          int           `json:"n"`
-	Split      string        `json:"split"`
-	SlotsLeft  int           `json:"slotsLeft"`
-	Open       bool          `json:"open"`
-	HostOnline bool          `json:"hostOnline"`
-	Claims     []PublicClaim `json:"claims"`
+	ID         string  `json:"id"`
+	Cluster    string  `json:"cluster"`
+	Host       string  `json:"host"`
+	Symbol     string  `json:"symbol"`
+	TotalUSD   float64 `json:"totalUsd"`
+	N          int     `json:"n"`
+	Split      string  `json:"split"`
+	SlotsLeft  int     `json:"slotsLeft"`
+	Open       bool    `json:"open"`
+	HostOnline bool    `json:"hostOnline"`
 }
 
 func (p *Pocket) left() int {
@@ -260,14 +254,8 @@ func (p *Pocket) left() int {
 }
 
 func (p *Pocket) public() *Public {
-	out := &Public{ID: p.ID, Cluster: p.Cluster, Host: p.Host, Symbol: p.Symbol, TotalUSD: p.TotalUSD, N: p.N, Split: p.Split, SlotsLeft: p.left(), Open: p.Open,
-		HostOnline: time.Since(p.HostSeen) < 2*time.Minute, Claims: []PublicClaim{}}
-	for _, c := range p.Claims {
-		if c.Status != "refused" {
-			out.Claims = append(out.Claims, PublicClaim{Name: c.Name, Status: c.Status, USD: c.USD})
-		}
-	}
-	return out
+	return &Public{ID: p.ID, Cluster: p.Cluster, Host: p.Host, Symbol: p.Symbol, TotalUSD: p.TotalUSD, N: p.N, Split: p.Split, SlotsLeft: p.left(), Open: p.Open,
+		HostOnline: time.Since(p.HostSeen) < 2*time.Minute}
 }
 
 func (s *Store) Get(id string) (*Public, error) {
@@ -339,7 +327,9 @@ func (s *Store) ClaimStatus(id, wallet string) (*Claim, error) {
 	}
 	for _, c := range p.Claims {
 		if c.Wallet == wallet {
-			return c.view(), nil
+			v := c.view()
+			v.Name, v.Entropy = "", "" // the poll is unauthenticated: status only
+			return v, nil
 		}
 	}
 	return nil, Err{http.StatusNotFound, "no claim for this wallet"}

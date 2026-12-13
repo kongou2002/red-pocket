@@ -68,7 +68,7 @@ func pocketID(w http.ResponseWriter, r *http.Request) (string, bool) {
 // Routes mounts the invite-link API and the landing page.
 //
 //	POST /api/pocket                      host registers (signed by the pocket key)
-//	GET  /api/pocket/{id}                 public view: host name, value, slots left, who opened
+//	GET  /api/pocket/{id}                 public view: host name, value, slots left (no claimant names or wallets)
 //	POST /api/pocket/{id}/claim           joiner asks for a slot (rate-limited per device and IP)
 //	GET  /api/pocket/{id}/claim/{wallet}  joiner polls: queued | paid (+ signature) | refused
 //	POST /api/pocket/{id}/host            host polls queued claims and reports payouts (signed)

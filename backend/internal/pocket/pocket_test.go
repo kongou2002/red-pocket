@@ -96,7 +96,7 @@ func TestSlotsAreLimitedAndClaimsIdempotent(t *testing.T) {
 		t.Fatalf("want empty, got %v", err)
 	}
 	p, _ := s.Get(k.id)
-	if p.SlotsLeft != 0 || len(p.Claims) != 2 {
+	if p.SlotsLeft != 0 {
 		t.Fatalf("public view %+v", p)
 	}
 }
@@ -183,7 +183,8 @@ func TestHTTPRoutesAndLanding(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("register %d %s", rec.Code, rec.Body)
 	}
-	cb, _ := json.Marshal(ClaimReq{Wallet: wallet(t), Name: "Bao", Entropy: "a1b2c3d4"})
+	cw := wallet(t)
+	cb, _ := json.Marshal(ClaimReq{Wallet: cw, Name: "Bao", Entropy: "a1b2c3d4"})
 	req := httptest.NewRequest("POST", "/api/pocket/"+k.id+"/claim", bytes.NewReader(cb))
 	req.Header.Set("X-Device", "device-from-header")
 	rec = httptest.NewRecorder()
@@ -199,6 +200,20 @@ func TestHTTPRoutesAndLanding(t *testing.T) {
 	}
 	if !strings.Contains(html, "redpocket://pocket/"+k.id) {
 		t.Fatal("landing must deep-link into the app")
+	}
+	// privacy: nobody with the link sees who claimed (names or wallets), only the count
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/pocket/"+k.id, nil))
+	pub := rec.Body.String()
+	for _, body := range []string{html, pub} {
+		if strings.Contains(body, "Bao") || strings.Contains(body, "claims") || strings.Contains(body, "wallet") || strings.Contains(body, cw) {
+			t.Fatalf("public view leaks a claimant: %s", body)
+		}
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/pocket/"+k.id+"/claim/"+cw, nil))
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), "Bao") || strings.Contains(rec.Body.String(), "a1b2c3d4") {
+		t.Fatalf("claim status leaks name/entropy: %d %s", rec.Code, rec.Body)
 	}
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/pocket/not-a-key", nil))

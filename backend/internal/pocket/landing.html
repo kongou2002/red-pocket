@@ -28,8 +28,6 @@
   .amt { display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .big { font-size: 44px; font-weight: 800; letter-spacing: -1.5px; line-height: 1; }
   .sub { font-size: 14px; font-weight: 600; color: #9C8E8A; text-align: center; }
-  .who { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 320px; }
-  .who span { font-size: 12px; font-weight: 600; color: #F7F2F0; background: #1B1416; padding: 5px 10px; border-radius: 999px; }
   .btns { display: flex; flex-direction: column; gap: 10px; }
   a.btn { text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 60px; border-radius: 18px; font-size: 17px; font-weight: 700; }
   a.primary { background: #E5363B; color: #fff; }
@@ -48,7 +46,6 @@
       <span class="sub">in {{.P.Symbol}} · {{if .P.Open}}{{.P.SlotsLeft}} of {{.P.N}} left{{else}}ended{{end}} · {{if eq .P.Split "lucky"}}lucky split{{else}}equal split{{end}}</span>
       {{if eq .P.Cluster "devnet"}}<span class="sub">Solana devnet · test tokens</span>{{end}}
     </div>
-    {{if .P.Claims}}<div class="who">{{range .P.Claims}}<span>{{.Name}}{{if eq .Status "paid"}} · ✓{{end}}</span>{{end}}</div>{{end}}
     {{else}}
     <div class="env" aria-hidden="true"><div class="flap"></div><div class="seal">$</div></div>
     <div class="amt"><span class="big" style="font-size:30px">Lucky pocket</span><span class="sub">This pocket was not found. It may have ended.</span></div>

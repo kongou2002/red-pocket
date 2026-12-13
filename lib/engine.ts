@@ -1346,7 +1346,7 @@ async function hostPoll() {
 export async function fetchLinkPocket(id: string) {
   return (await api(`/api/pocket/${id}`)) as LinkPocket
 }
-export type LinkPocket = { id: string; cluster: Cluster; host: string; symbol: string; totalUsd: number; n: number; split: Split; slotsLeft: number; open: boolean; hostOnline: boolean; claims: { name: string; status: string; usd?: number }[] }
+export type LinkPocket = { id: string; cluster: Cluster; host: string; symbol: string; totalUsd: number; n: number; split: Split; slotsLeft: number; open: boolean; hostOnline: boolean }
 export type LinkClaim = { wallet: string; slot: number; status: 'queued' | 'paid' | 'refused'; sig?: string; usd?: number; reason?: string }
 
 export async function claimLinkPocket(id: string): Promise<LinkClaim> {
