@@ -8,6 +8,7 @@ import * as Haptics from 'expo-haptics'
 import { checkEnvelope, formatAge } from '@/shared/policy'
 import { clusterMint, tokenLabel } from '@/shared/tokens'
 import { friendlyError } from '@/lib/wallet'
+import { checkFundTx } from '@/shared/fundcheck'
 import { setDraft, useDraftState } from '@/lib/draft'
 import {
   addressOf,
@@ -219,6 +220,8 @@ export function useKit() {
       } else {
         const data = await requestDevnetFunds(wallet)
         const tx = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(data.tx, 'base64')))
+        const check = checkFundTx(tx, { wallet, cluster: getState().settings.cluster })
+        if (!check.ok) throw new Error(check.error)
         const [signed] = await signTransactions([tx])
         await finishDevnetFunds(signed, data)
       }
