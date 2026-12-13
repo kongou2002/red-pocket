@@ -38,7 +38,7 @@ import { DEFAULT_API_URL as POLICY_DEFAULT_API_URL, sanitizeSettings } from '@/s
 import { DEV_BUILD } from './dev'
 import { OFFLINE_CAP_USD, PACKET_VERSION, doubleSigned, hopToken, sanitizePacket } from '@/shared/gift'
 const rnd = (n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n))
-import { newRadioId } from '@/shared/peers'
+import { newRadioId, relayEvictions } from '@/shared/peers'
 import { receiptTrust, verifyAttestation } from '@/shared/receipt'
 export type { Hop, Packet }
 
@@ -673,10 +673,18 @@ export function acceptPacket(raw: Packet, from: { id: string; name: string }) {
     },
   }))
   markDoubleSigned()
+  evictRelays()
   log(isMine ? `A red envelope for you from ${packet.meta.from?.name ?? 'someone'}!` : `Carrying an envelope ${packet.id.slice(0, 6)}… for someone nearby`)
   if (state.online) submit(packet.id)
   else forward(packet.id)
   return { ok: true as const, id: packet.id, duplicate: false }
+}
+
+/** Keep at most MAX_RELAY_PACKETS strangers' packets; the oldest relay ones go first (never this phone's own). */
+function evictRelays() {
+  const drop = new Set(relayEvictions(Object.values(state.packets).map((r) => ({ id: r.packet.id, role: r.role, firstSeen: r.firstSeen }))))
+  if (!drop.size) return
+  set((s) => ({ packets: Object.fromEntries(Object.entries(s.packets).filter(([id]) => !drop.has(id))) }))
 }
 
 /** Flag every held packet that shares a durable nonce with another, differently signed packet. */

@@ -196,3 +196,14 @@ test('security #8: an envelope over the offline cap is flagged on the receive si
   assert.equal(v.ok, true, v.errors.join())
   assert.ok(v.flags.some((f) => f.includes('offline limit')))
 })
+
+test('security #9: stale snapshot and future createdAt are flagged', () => {
+  const now = Math.floor(Date.now() / 1000)
+  const { b64 } = signedGift()
+  const p = makePacket({ signedTx: b64, priceSnapshot: passport, from: {}, to: {}, symbol: 'USDC' })
+  assert.deepEqual(verifyPacket(p, now, passportPub).flags, [])
+  const late = { ...p, createdAt: body.fetchedAt + 7 * 3600 }
+  assert.ok(verifyPacket(late, late.createdAt, passportPub).flags.some((f) => f.includes('6 h old')))
+  const future = { ...p, createdAt: now + 3600 }
+  assert.ok(verifyPacket(future, now, passportPub).flags.some((f) => f.includes('future')))
+})

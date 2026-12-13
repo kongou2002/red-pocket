@@ -189,3 +189,23 @@ test('#8 packets reusing one durable nonce with different signatures are all fla
   assert.equal(doubleSigned([{ id: 'x', nonceAccount: 'N', nonceValue: 'v' }, { id: 'x', nonceAccount: 'N', nonceValue: 'v' }]).size, 0)
   assert.equal(OFFLINE_CAP_USD, 50)
 })
+
+// ---- #9 time sanity, frame size cap, relay store cap
+import { MAX_FRAME_BYTES, MAX_RELAY_PACKETS, frameTooBig, relayEvictions, utf8Length } from '../shared/peers'
+
+test('#9 frames over 8 KB are dropped (counted in UTF-8 bytes)', () => {
+  assert.equal(frameTooBig('a'.repeat(MAX_FRAME_BYTES)), false)
+  assert.equal(frameTooBig('a'.repeat(MAX_FRAME_BYTES + 1)), true)
+  assert.equal(utf8Length('🐯é'), 6)
+  assert.equal(frameTooBig('é'.repeat(MAX_FRAME_BYTES / 2 + 1)), true)
+})
+
+test('#9 at most 200 relay packets are kept, oldest relays first, own gifts never', () => {
+  const recs = [
+    ...Array.from({ length: MAX_RELAY_PACKETS + 3 }, (_, i) => ({ id: `r${i}`, role: 'relay', firstSeen: 1000 + i })),
+    { id: 'mine', role: 'giver', firstSeen: 1 },
+    { id: 'gift', role: 'receiver', firstSeen: 2 },
+  ]
+  assert.deepEqual(relayEvictions(recs), ['r0', 'r1', 'r2'])
+  assert.deepEqual(relayEvictions(recs.slice(0, 10)), [])
+})

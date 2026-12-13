@@ -32,6 +32,9 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * automatically: the payloads are signed transactions and signed snapshots that every hop verifies anyway, so the
  * link itself needs no trust.
  */
+/** Same limit as MAX_FRAME_BYTES in shared/peers.ts: a gift packet is ~3.5 KB. */
+private const val MAX_FRAME_BYTES = 8 * 1024
+
 class RpNearbyModule : Module() {
   private val strategy = Strategy.P2P_CLUSTER
   private var client: ConnectionsClient? = null
@@ -97,12 +100,14 @@ class RpNearbyModule : Module() {
     }
 
     Function("send") { endpointId: String, text: String ->
-      client?.sendPayload(endpointId, Payload.fromBytes(text.toByteArray(Charsets.UTF_8)))
+      val bytes = text.toByteArray(Charsets.UTF_8)
+      if (bytes.size <= MAX_FRAME_BYTES) client?.sendPayload(endpointId, Payload.fromBytes(bytes))
     }
 
     Function("broadcast") { text: String ->
       val ids = connected.keys.toList()
-      if (ids.isNotEmpty()) client?.sendPayload(ids, Payload.fromBytes(text.toByteArray(Charsets.UTF_8)))
+      val bytes = text.toByteArray(Charsets.UTF_8)
+      if (ids.isNotEmpty() && bytes.size <= MAX_FRAME_BYTES) client?.sendPayload(ids, Payload.fromBytes(bytes))
     }
 
     OnDestroy { stopAll() }
@@ -194,6 +199,7 @@ class RpNearbyModule : Module() {
   private val payloads = object : PayloadCallback() {
     override fun onPayloadReceived(endpointId: String, payload: Payload) {
       val bytes = payload.asBytes() ?: return
+      if (bytes.size > MAX_FRAME_BYTES) return // oversized frame: drop before it reaches JS
       sendEvent(
         "onPayload",
         Bundle().apply {

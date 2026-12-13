@@ -266,7 +266,9 @@ export function verifyPacket(
       if (!usdMatches(gift.memo.usd, usd)) errors.push(`memo says $${gift.memo.usd.toFixed(2)} but the transfer is worth $${usd.toFixed(2)}`)
       if (usd > OFFLINE_CAP_USD + 0.01) flags.push(`over the $${OFFLINE_CAP_USD} offline limit`)
     }
+    if ((packet.createdAt ?? 0) - snap.passport.fetchedAt > MAX_SNAPSHOT_LAG_SEC) flags.push('price was more than 6 h old when it was given')
   }
+  if ((packet.createdAt ?? 0) - nowSec > MAX_FUTURE_SEC) flags.push("created in the future (giver's clock is off)")
   let latest: Passport | null = null
   if (packet.latestQuote) {
     const l = verifyPassport(packet.latestQuote, pinned)

@@ -1,3 +1,4 @@
+import { frameTooBig } from '@/shared/peers'
 // Transport-agnostic link layer. The mesh protocol (lib/engine.ts) only sees neighbours and frames.
 
 export type Neighbour = { id: string; name: string }
@@ -48,6 +49,7 @@ export class SimTransport implements Transport {
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return
       try {
+        if (frameTooBig(String(ev.data))) return // same 8 KB frame cap as Nearby
         const msg = JSON.parse(String(ev.data))
         if (msg.sys === 'neighbours') this.nbCb(msg.peers)
         else this.frameCb(msg)

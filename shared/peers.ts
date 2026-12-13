@@ -45,3 +45,30 @@ export function fingerprint(wallet: string): string {
 export function newRadioId(rand: (n: number) => Uint8Array): string {
   return Array.from(rand(6), (b) => b.toString(16).padStart(2, '0')).join('')
 }
+
+/** Largest radio frame accepted or sent (a gift packet is ~3.5 KB). Bigger frames are dropped unread. */
+export const MAX_FRAME_BYTES = 8 * 1024
+
+export function utf8Length(s: string): number {
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c >= 0xd800 && c <= 0xdbff) {
+      n += 4
+      i++
+    } else n += 3
+  }
+  return n
+}
+
+export const frameTooBig = (text: string) => text.length > MAX_FRAME_BYTES || utf8Length(text) > MAX_FRAME_BYTES
+
+/** Most packets this phone carries for strangers; the oldest relay packets go first. Own gifts are never evicted. */
+export const MAX_RELAY_PACKETS = 200
+
+export function relayEvictions(records: { id: string; role: string; firstSeen: number }[], max = MAX_RELAY_PACKETS): string[] {
+  const relays = records.filter((r) => r.role === 'relay').sort((a, b) => a.firstSeen - b.firstSeen)
+  return relays.slice(0, Math.max(0, relays.length - max)).map((r) => r.id)
+}

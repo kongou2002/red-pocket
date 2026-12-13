@@ -1,7 +1,7 @@
 // REAL radio: Google Nearby Connections (Bluetooth / BLE / Wi-Fi, P2P_CLUSTER) via the local rp-nearby module.
 // Works on Android phones with Google Play services (and between emulators over their virtual Bluetooth).
 import { Linking, PermissionsAndroid, Platform, type Permission } from 'react-native'
-import { resolveNeighbours } from '@/shared/peers'
+import { frameTooBig, resolveNeighbours } from '@/shared/peers'
 import { RpNearby } from '@/modules/rp-nearby/src'
 import type { Frame, Neighbour, Transport } from './transport'
 
@@ -100,6 +100,7 @@ export class NearbyTransport implements Transport {
         try {
           const nb = this.toApp.get(e.from)
           if (!nb) return // unknown or dropped (impersonating) endpoint
+          if (typeof e.text !== 'string' || frameTooBig(e.text)) return // oversized frame: drop unread
           this.frameCb({ from: nb.id, fromName: nb.name, body: JSON.parse(e.text) })
         } catch {}
       }),
@@ -167,11 +168,13 @@ export class NearbyTransport implements Transport {
 
   send(to: string, body: any) {
     const ep = this.toEndpoint.get(to)
-    if (ep) RpNearby?.send(ep, JSON.stringify(body))
+    const text = JSON.stringify(body)
+    if (ep && !frameTooBig(text)) RpNearby?.send(ep, text)
   }
 
   broadcast(body: any) {
-    RpNearby?.broadcast(JSON.stringify(body))
+    const text = JSON.stringify(body)
+    if (!frameTooBig(text)) RpNearby?.broadcast(text)
   }
 
   onFrame(cb: (f: Frame) => void) {
