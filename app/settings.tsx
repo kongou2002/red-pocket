@@ -1,5 +1,7 @@
 import React, { useState } from 'react'
-import { TextInput, View } from 'react-native'
+import { Alert, TextInput, View } from 'react-native'
+import { DEV_BUILD } from '@/lib/dev'
+import { isAllowedApiUrl } from '@/shared/settings-policy'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { router } from 'expo-router'
 import { OfflineKit } from '@/components/give-form'
@@ -48,12 +50,16 @@ export default function SettingsScreen() {
         <H>Radio</H>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Chip label="Nearby" sub="real phones" active={settings.transport === 'nearby'} onPress={() => updateSettings({ transport: 'nearby' })} />
-          <Chip label="Simulated" sub="emulators" active={settings.transport === 'sim'} onPress={() => updateSettings({ transport: 'sim' })} />
+          {DEV_BUILD ? <Chip label="Simulated" sub="emulators" active={settings.transport === 'sim'} onPress={() => updateSettings({ transport: 'sim' })} /> : null}
           <Chip label="Off" active={settings.transport === 'off'} onPress={() => updateSettings({ transport: 'off' })} />
         </View>
-        <T small muted>Simulated radio hub URL (reached through adb reverse)</T>
-        <TextInput value={sim} onChangeText={setSim} autoCapitalize="none" style={input} placeholderTextColor={C.muted} />
-        <Btn title="Save hub URL" kind="secondary" onPress={() => updateSettings({ simUrl: sim.trim() })} />
+        {DEV_BUILD ? (
+          <>
+            <T small muted>Simulated radio hub URL (dev builds only)</T>
+            <TextInput value={sim} onChangeText={setSim} autoCapitalize="none" style={input} placeholderTextColor={C.muted} />
+            <Btn title="Save hub URL" kind="secondary" onPress={() => updateSettings({ simUrl: sim.trim() })} />
+          </>
+        ) : null}
       </Card>
       <Card>
         <H>Red Pocket API</H>
@@ -66,8 +72,17 @@ export default function SettingsScreen() {
           title="Save and fetch prices"
           kind="secondary"
           onPress={() => {
-            updateSettings({ proxyUrl: proxy.trim().replace(/\/$/, '') })
-            fetchPassport()
+            const url = proxy.trim().replace(/\/$/, '')
+            const save = () => {
+              updateSettings({ proxyUrl: url })
+              fetchPassport()
+            }
+            if (isAllowedApiUrl(url)) return save()
+            Alert.alert(
+              'Use a different API?',
+              `${url} is not the Red Pocket API. It could show you wrong prices and balances. Settlement proofs are still checked against the pinned Red Pocket key. Only do this for testing.`,
+              [{ text: 'Cancel', style: 'cancel' }, { text: 'Use it', style: 'destructive', onPress: save }],
+            )
           }}
         />
       </Card>

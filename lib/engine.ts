@@ -34,6 +34,8 @@ export const clusterLabel = (c: Cluster = state.settings.cluster) => CLUSTERS[c]
 
 export type Signed = { body: string; sig: string; signer: string; minis?: Record<string, Signed> }
 import type { Hop, Packet } from '@/shared/gift'
+import { DEFAULT_API_URL as POLICY_DEFAULT_API_URL, sanitizeSettings } from '@/shared/settings-policy'
+import { DEV_BUILD } from './dev'
 export type { Hop, Packet }
 
 /**
@@ -41,7 +43,7 @@ export type { Hop, Packet }
  * hosted instance. Override at build time with EXPO_PUBLIC_API_URL, at run time in Settings, or with
  * redpocket://config?proxy=http://localhost:8790 for the emulator demo.
  */
-export const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://api.channguyen.io.vn/redpocket').replace(/\/$/, '')
+export const DEFAULT_API_URL = (process.env.EXPO_PUBLIC_API_URL || POLICY_DEFAULT_API_URL).replace(/\/$/, '')
 export type Receipt = {
   id: string
   signature: string
@@ -170,6 +172,7 @@ export async function boot() {
     }
   } catch {}
   if (!state.me.id) state = { ...state, me: { id: randomId(), name: '' } }
+  if (!DEV_BUILD && state.settings.transport === 'sim') state = { ...state, settings: { ...state.settings, transport: 'nearby' } }
   // The app may have been killed mid-submission: those envelopes go back to the queue.
   const packets = Object.fromEntries(
     Object.entries(state.packets).map(([id, r]) => [id, r.status === 'submitting' ? { ...r, status: 'carrying' as const } : r]),
@@ -212,7 +215,8 @@ export function restartTransport() {
   transport.start({ id: state.me.id, name: displayName() })
 }
 
-export function updateSettings(patch: Partial<State['settings']>) {
+export function updateSettings(raw: Partial<State['settings']>) {
+  const patch = sanitizeSettings(raw, DEV_BUILD) as Partial<State['settings']>
   const clusterChanged = patch.cluster && patch.cluster !== state.settings.cluster
   set((s) => ({ settings: { ...s.settings, ...patch } }))
   if (patch.transport || patch.simUrl) restartTransport()

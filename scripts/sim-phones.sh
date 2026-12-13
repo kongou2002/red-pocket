@@ -4,6 +4,7 @@
 # phones via deep link, on DEVNET (the release default is mainnet). Run `npm run api` and `npm run meshsim` first.
 # All Solana traffic goes through the API, so `adb -s <serial> reverse --remove tcp:8790` takes a phone offline
 # while its simulated radio (8791) keeps working.
+# Needs a DEV build (RP_DEV_LINKS=1 scripts/build-android.sh): release builds ignore redpocket://config.
 # Usage: scripts/sim-phones.sh <serial-for-Lan> <serial-for-Bao> <serial-for-Chi>
 set -euo pipefail
 cd "$(dirname "$0")/.."

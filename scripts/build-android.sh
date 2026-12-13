@@ -8,6 +8,8 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 export EXPO_NO_DOTENV=1 # never let Expo inline .env values (the CoinGecko key) into the bundle
 export NODE_ENV=production
+# Test-automation deep links (redpocket://config) only in builds made with RP_DEV_LINKS=1; never in the shipped APK.
+if [[ "${RP_DEV_LINKS:-0}" == "1" ]]; then export EXPO_PUBLIC_DEV_LINKS=1; else unset EXPO_PUBLIC_DEV_LINKS; fi
 export EXPO_PUBLIC_DEFAULT_CLUSTER="${EXPO_PUBLIC_DEFAULT_CLUSTER:-devnet}" # release default; the mainnet switch stays in Settings
 export PATH="$JAVA_HOME/bin:$PATH"
 build_tools="${ANDROID_BUILD_TOOLS:-$ANDROID_HOME/build-tools/36.0.0}"
