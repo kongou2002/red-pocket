@@ -5,7 +5,7 @@ import { Share, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
-import { WigglingEnvelope } from '@/components/art'
+import { Envelope } from '@/components/art'
 import { Icon } from '@/components/icons'
 import { BackButton, Btn, C, F, Page } from '@/components/rp'
 import { linkPocket, pocketLink, useEngine } from '@/lib/engine'
@@ -58,9 +58,8 @@ export default function ShareScreen() {
         <Text style={{ fontFamily: F.sb, fontSize: 12, color: C.muted, paddingLeft: 4 }}>Preview in group chat</Text>
         <View style={{ width: 290, backgroundColor: C.surface, borderRadius: 20, borderBottomLeftRadius: 6, overflow: 'hidden' }}>
           <View style={{ height: 150, backgroundColor: '#2A1416', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-            <View style={{ transform: [{ scale: 0.56 }] }}>
-              <WigglingEnvelope symbol={pk.symbol} />
-            </View>
+            <View style={{ position: 'absolute', width: 240, height: 240, borderRadius: 999, backgroundColor: 'rgba(229,54,59,0.16)' }} />
+            <Envelope w={84} h={116} symbol="$" style={{ transform: [{ rotate: '-4deg' }] }} />
           </View>
           <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14, gap: 4 }}>
             <Text style={{ fontFamily: F.b, fontSize: 15, color: C.text }}>You sent a lucky pocket</Text>
