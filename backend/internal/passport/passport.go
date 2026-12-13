@@ -37,7 +37,15 @@ const TestUSDCMint = "EFro9X1hsDcxiGkefaUKZraSDdSXwQP77Yn42aTSrTgS"
 var GiftTokens = []Token{
 	{Symbol: "SOL", Name: "SOL (devnet)", CoingeckoID: "solana", MainnetMint: "So11111111111111111111111111111111111111112", DevnetMint: "native", Decimals: 9},
 	{Symbol: "USDC", Name: "Test USDC (devnet)", CoingeckoID: "usd-coin", MainnetMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", DevnetMint: TestUSDCMint, Decimals: 6},
+	{Symbol: "BONK", Name: "Test BONK (devnet)", CoingeckoID: "bonk", MainnetMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", DevnetMint: TestBONKMint, Decimals: 5},
+	{Symbol: "WIF", Name: "Test WIF (devnet)", CoingeckoID: "dogwifcoin", MainnetMint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", DevnetMint: TestWIFMint, Decimals: 6},
 }
+
+// Devnet stand-ins for meme coins, minted by the venue key (cmd/devnet-mints), priced from the mainnet coins.
+const (
+	TestBONKMint = "5zGNxBZs2QovfNsbovKRoR9R7BHjwxYLftsDm74SEr6H"
+	TestWIFMint  = "4yKhyBszmTZGGUmpvLX4W7dFeKvYQWvzgRszcM3RoZFe"
+)
 
 // ExitAssets: a gift only counts as sellable into one of these mainnet mints. Without this filter, spoofed
 // pools (e.g. "MONERO / SOL" reporting a $1.8B reserve) win a plain reserve sort.
@@ -57,12 +65,14 @@ type Signed struct {
 
 // Issuer builds passports with a CoinGecko fetcher and an ed25519 key, caching one per minute.
 type Issuer struct {
-	CG   coingecko.Fetcher
-	Key  ed25519.PrivateKey
-	Now  func() time.Time
-	mu   sync.Mutex
-	last *Signed
-	at   int64
+	CG  coingecko.Fetcher
+	Key ed25519.PrivateKey
+	// Tokens to price; nil means GiftTokens. (The golden parity test pins the original SOL + USDC pair.)
+	Tokens []Token
+	Now    func() time.Time
+	mu     sync.Mutex
+	last   *Signed
+	at     int64
 }
 
 // Pubkey is the base58 signer address pinned in the app.
@@ -92,9 +102,13 @@ func (is *Issuer) Get(ctx context.Context) (*Signed, error) {
 
 // Build fetches CoinGecko data and signs a passport stamped with fetchedAt.
 func (is *Issuer) Build(ctx context.Context, fetchedAt int64) (*Signed, error) {
-	ids := make([]string, 0, len(GiftTokens))
-	mints := make([]string, 0, len(GiftTokens))
-	for _, t := range GiftTokens {
+	toks := is.Tokens
+	if toks == nil {
+		toks = GiftTokens
+	}
+	ids := make([]string, 0, len(toks))
+	mints := make([]string, 0, len(toks))
+	for _, t := range toks {
 		ids = append(ids, t.CoingeckoID)
 		mints = append(mints, t.MainnetMint)
 	}
@@ -113,8 +127,8 @@ func (is *Issuer) Build(ctx context.Context, fetchedAt int64) (*Signed, error) {
 	if err := getJSON(ctx, is.CG, "/onchain/simple/networks/solana/token_price/"+strings.Join(mints, ","), 60*time.Second, &onchain); err != nil {
 		return nil, err
 	}
-	tokens := make([]ojson.Obj, 0, len(GiftTokens))
-	for _, t := range GiftTokens {
+	tokens := make([]ojson.Obj, 0, len(toks))
+	for _, t := range toks {
 		e, err := tokenEntry(ctx, is.CG, t, simple[t.CoingeckoID], onchain.Data.Attributes.TokenPrices)
 		if err != nil {
 			return nil, err
@@ -142,7 +156,7 @@ func (is *Issuer) Build(ctx context.Context, fetchedAt int64) (*Signed, error) {
 		return nil, err
 	}
 	signed.Minis = map[string]Signed{}
-	for i, t := range GiftTokens {
+	for i, t := range toks {
 		mini := ojson.Obj{
 			{K: "v", V: 1},
 			{K: "kind", V: "mini"},
@@ -209,12 +223,12 @@ func numf(v any) float64 {
 type pool struct {
 	ID         string `json:"id"`
 	Attributes struct {
-		Address              string         `json:"address"`
-		Name                 string         `json:"name"`
-		ReserveInUSD         any            `json:"reserve_in_usd"`
-		VolumeUSD            map[string]any `json:"volume_usd"`
+		Address               string         `json:"address"`
+		Name                  string         `json:"name"`
+		ReserveInUSD          any            `json:"reserve_in_usd"`
+		VolumeUSD             map[string]any `json:"volume_usd"`
 		PriceChangePercentage map[string]any `json:"price_change_percentage"`
-		Transactions         map[string]struct {
+		Transactions          map[string]struct {
 			Buys  any `json:"buys"`
 			Sells any `json:"sells"`
 		} `json:"transactions"`

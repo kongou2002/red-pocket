@@ -44,11 +44,11 @@ func TestValidateTx(t *testing.T) {
 		t.Fatalf("kit close rejected: %v", err)
 	}
 	cases := map[string]string{
-		"no memo":          signed(t, []solana.Instruction{transfer}, w),
-		"foreign memo":     signed(t, []solana.Instruction{transfer, memo("hello")}, w),
-		"foreign program":  signed(t, []solana.Instruction{transfer, memo("redpocket:v1"), solana.NewInstruction(solana.MustPublicKeyFromBase58("4h1gg4BpPJezc71fKt9uh8xXFrLzYVbsBZTGudzxSwCr"), nil, []byte{5})}, w),
-		"not base64":       "%%%",
-		"oversize":         strings.Repeat("A", 2000),
+		"no memo":         signed(t, []solana.Instruction{transfer}, w),
+		"foreign memo":    signed(t, []solana.Instruction{transfer, memo("hello")}, w),
+		"foreign program": signed(t, []solana.Instruction{transfer, memo("redpocket:v1"), solana.NewInstruction(solana.MustPublicKeyFromBase58("4h1gg4BpPJezc71fKt9uh8xXFrLzYVbsBZTGudzxSwCr"), nil, []byte{5})}, w),
+		"not base64":      "%%%",
+		"oversize":        strings.Repeat("A", 2000),
 	}
 	faucet := solana.MustPublicKeyFromBase58("4h1gg4BpPJezc71fKt9uh8xXFrLzYVbsBZTGudzxSwCr")
 	if _, err := ValidateTx(cases["foreign program"], faucet); err != nil {

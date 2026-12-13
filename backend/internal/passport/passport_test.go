@@ -34,7 +34,7 @@ func loadGolden(t *testing.T) (golden, *Issuer) {
 		t.Fatal(err)
 	}
 	seed, _ := hex.DecodeString(g.TestSeedHex)
-	is := &Issuer{CG: coingecko.Replay{Dir: "../../testdata/coingecko"}, Key: ed25519.NewKeyFromSeed(seed), Now: func() time.Time { return time.Unix(g.FetchedAt, 0) }}
+	is := &Issuer{CG: coingecko.Replay{Dir: "../../testdata/coingecko"}, Key: ed25519.NewKeyFromSeed(seed), Tokens: GiftTokens[:2], Now: func() time.Time { return time.Unix(g.FetchedAt, 0) }}
 	return g, is
 }
 

@@ -7,6 +7,9 @@ export const PASSPORT_PUBKEY = '9mJ2ezB1g5MkMwXfuwLeNLfTm5Nf2r1v7iQ7g8JUmyYf'
 export const VENUE_PUBKEY = 'EpTyedL39NPgeKbtBR62hABdyLiEjhkmMtbz5znFKg3T'
 
 export const TEST_USDC_MINT = 'EFro9X1hsDcxiGkefaUKZraSDdSXwQP77Yn42aTSrTgS'
+/** Devnet stand-ins for meme coins (venue is the mint authority), priced from the real mainnet coins. */
+export const TEST_BONK_MINT = '5zGNxBZs2QovfNsbovKRoR9R7BHjwxYLftsDm74SEr6H'
+export const TEST_WIF_MINT = '4yKhyBszmTZGGUmpvLX4W7dFeKvYQWvzgRszcM3RoZFe'
 export const FAUCET_PROGRAM_ID = '4h1gg4BpPJezc71fKt9uh8xXFrLzYVbsBZTGudzxSwCr'
 
 /** Envelopes are promised and valued in USD. */
@@ -41,6 +44,22 @@ export const GIFT_TOKENS: GiftToken[] = [
     coingeckoId: 'usd-coin',
     mainnetMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
     devnetMint: TEST_USDC_MINT,
+    decimals: 6,
+  },
+  {
+    symbol: 'BONK',
+    name: 'Test BONK (devnet)',
+    coingeckoId: 'bonk',
+    mainnetMint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+    devnetMint: TEST_BONK_MINT,
+    decimals: 5,
+  },
+  {
+    symbol: 'WIF',
+    name: 'Test WIF (devnet)',
+    coingeckoId: 'dogwifcoin',
+    mainnetMint: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
+    devnetMint: TEST_WIF_MINT,
     decimals: 6,
   },
 ]

@@ -43,6 +43,7 @@ import (
 	"github.com/gagliardetto/solana-go/rpc"
 
 	"redpocket/backend/internal/coingecko"
+	"redpocket/backend/internal/coins"
 	"redpocket/backend/internal/faucet"
 	"redpocket/backend/internal/passport"
 	"redpocket/backend/internal/relay"
@@ -135,6 +136,7 @@ func main() {
 	})
 	mux.HandleFunc("GET /api/health", s.json(s.health))
 	mux.HandleFunc("GET /api/passport", s.json(func(r *http.Request) (any, error) { return s.issuer.Get(r.Context()) }))
+	mux.HandleFunc("GET /api/coins", s.json(func(r *http.Request) (any, error) { return coins.Fetch(r.Context(), s.issuer.CG, time.Now()) }))
 	mux.HandleFunc("GET /api/tokens", s.json(func(*http.Request) (any, error) { return map[string]any{"tokens": passport.GiftTokens}, nil }))
 	mux.HandleFunc("POST /api/rpc/{cluster}", s.rpcProxy)
 	mux.HandleFunc("POST /api/devnet/fund", s.json(s.devnetFund))

@@ -11,12 +11,21 @@ import (
 	"github.com/gagliardetto/solana-go"
 	computebudget "github.com/gagliardetto/solana-go/programs/compute-budget"
 	"github.com/gagliardetto/solana-go/programs/system"
+	"github.com/gagliardetto/solana-go/programs/token"
 	"github.com/gagliardetto/solana-go/rpc"
 )
 
 // Public devnet addresses shared with the app (shared/tokens.ts).
 var (
-	TestUSDCMint   = solana.MustPublicKeyFromBase58("EFro9X1hsDcxiGkefaUKZraSDdSXwQP77Yn42aTSrTgS")
+	TestUSDCMint = solana.MustPublicKeyFromBase58("EFro9X1hsDcxiGkefaUKZraSDdSXwQP77Yn42aTSrTgS")
+	// Test meme coins (venue is the mint authority): what one faucet grant mints of each.
+	MemeGrants = []struct {
+		Mint   solana.PublicKey
+		Amount uint64
+	}{
+		{solana.MustPublicKeyFromBase58("5zGNxBZs2QovfNsbovKRoR9R7BHjwxYLftsDm74SEr6H"), 2_000_000 * 100_000}, // 2M test BONK (5 decimals)
+		{solana.MustPublicKeyFromBase58("4yKhyBszmTZGGUmpvLX4W7dFeKvYQWvzgRszcM3RoZFe"), 20 * 1_000_000},      // 20 test WIF (6 decimals)
+	}
 	FaucetProgram  = solana.MustPublicKeyFromBase58("4h1gg4BpPJezc71fKt9uh8xXFrLzYVbsBZTGudzxSwCr")
 	NonceAccountSz = uint64(80)
 )
@@ -126,10 +135,28 @@ func (v *Venue) BuildDevnetFundTx(ctx context.Context, wallet solana.PublicKey, 
 		solana.NewAccountMeta(mintAuthority, false, false),
 		solana.NewAccountMeta(solana.TokenProgramID, false, false),
 	}, []byte{5})
-	return v.compile(ctx, []solana.Instruction{
+	ixs := []solana.Instruction{
 		system.NewTransferInstruction(solLamports, v.Pubkey(), wallet).Build(),
 		ataIdempotent,
 		faucet,
-		memoIx("redpocket:devnet-fund", wallet),
-	})
+	}
+	for _, g := range MemeGrants {
+		ata, _, err := solana.FindAssociatedTokenAddress(wallet, g.Mint)
+		if err != nil {
+			return nil, err
+		}
+		ixs = append(ixs,
+			solana.NewInstruction(solana.SPLAssociatedTokenAccountProgramID, solana.AccountMetaSlice{
+				solana.NewAccountMeta(v.Pubkey(), true, true),
+				solana.NewAccountMeta(ata, true, false),
+				solana.NewAccountMeta(wallet, false, false),
+				solana.NewAccountMeta(g.Mint, false, false),
+				solana.NewAccountMeta(solana.SystemProgramID, false, false),
+				solana.NewAccountMeta(solana.TokenProgramID, false, false),
+			}, []byte{1}),
+			token.NewMintToInstruction(g.Amount, g.Mint, ata, v.Pubkey(), nil).Build(),
+		)
+	}
+	ixs = append(ixs, memoIx("redpocket:devnet-fund", wallet))
+	return v.compile(ctx, ixs)
 }
