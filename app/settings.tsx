@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Alert, TextInput, View } from 'react-native'
-import { DEV_BUILD } from '@/lib/dev'
+import { BUILD_MARK, DEV_BUILD } from '@/lib/dev'
 import { isAllowedApiUrl } from '@/shared/settings-policy'
 import { useWallet } from '@/lib/signer'
 import { router } from 'expo-router'
@@ -99,6 +99,7 @@ export default function SettingsScreen() {
           }}
         />
       </Card>
+      <T small muted style={{ textAlign: 'center', marginTop: 8 }}>{BUILD_MARK}</T>
     </Screen>
   )
 }

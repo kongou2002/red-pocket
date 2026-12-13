@@ -44,10 +44,28 @@ fi
 if [[ "${RP_SKIP_PREBUILD:-0}" != "1" ]]; then
   npx expo prebuild --platform android --no-install
 fi
-(cd android && ./gradlew :app:assembleRelease "-PreactNativeArchitectures=${RP_ABIS:-arm64-v8a}")
+# Gradle does not track EXPO_PUBLIC_* env vars, so always re-bundle the JS (a release built right after a dev-links
+# build would otherwise ship the dev-links bundle).
+(cd android && ./gradlew :app:createBundleReleaseJsAndAssets --rerun "-PreactNativeArchitectures=${RP_ABIS:-arm64-v8a}" \
+  && ./gradlew :app:assembleRelease "-PreactNativeArchitectures=${RP_ABIS:-arm64-v8a}")
 "$build_tools/apksigner" sign --ks "$key" --ks-key-alias redpocket \
   --ks-pass env:RP_SIGNING_PASSWORD --out "$out" \
   android/app/build/outputs/apk/release/app-release.apk
 "$build_tools/apksigner" verify --print-certs "$out" | head -3
+# The bundle carries one build mark (lib/dev.ts). A release must hold rp-build:release and never rp-build:devlinks.
+want="rp-build:release"; bad="rp-build:devlinks"
+if [[ "$out" == *devlinks* ]]; then want="rp-build:devlinks"; bad="rp-build:release"; fi
+if ! python3 - "$out" "$want" "$bad" <<'PY'
+import sys, zipfile
+apk, want, bad = sys.argv[1:]
+b = zipfile.ZipFile(apk).read('assets/index.android.bundle')
+if want.encode() not in b or bad.encode() in b:
+    sys.exit(f'build mark check failed for {apk}: expected {want}, must not contain {bad}')
+print(f'build mark ok: {want}')
+PY
+then
+  mv "$out" "$out.rejected"
+  exit 1
+fi
 ls -la "$out"
 shasum -a 256 "$out"
