@@ -45,7 +45,6 @@ export default function HostView() {
   }
   const givenRaw = pk.claims.reduce((a, c) => a + Number(c.amountRaw), 0)
   const given = givenRaw / 10 ** pk.decimals
-  const total = Number(pk.totalRaw) / 10 ** pk.decimals
   const givenUsd = pk.claims.reduce((a, c) => a + c.usd, 0)
   const ranked = [...pk.claims].sort((a, b) => Number(b.amountRaw) - Number(a.amountRaw))
   const best = ranked[0]?.packetId
@@ -98,7 +97,7 @@ export default function HostView() {
             <CountUp to={givenUsd} style={{ fontFamily: F.xb, fontSize: 52, letterSpacing: -2, color: C.text }} />
           )}
           <Text style={{ fontFamily: F.sb, fontSize: 14, color: C.muted, fontVariant: ['tabular-nums'] }}>
-            of {fmtQty(total, pk.symbol)} · ≈ ${givenUsd.toFixed(2)} of ${pk.totalUsd}
+            {meme ? `$${givenUsd.toFixed(2)} of $${pk.totalUsd}` : `of $${pk.totalUsd}`}
           </Text>
         </View>
 
