@@ -1,5 +1,5 @@
 // Red Pocket UI kit: dark and bold, one primary action per screen, little text. Inter 400-800, radii 18/22/999.
-import { MaterialIcons } from '@expo/vector-icons'
+import { Icon, type IconName } from './icons'
 import { router } from 'expo-router'
 import React, { PropsWithChildren, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native'
@@ -111,10 +111,10 @@ export function StatusChip() {
   )
 }
 
-export function RoundIcon({ icon, onPress, label }: { icon: keyof typeof MaterialIcons.glyphMap; onPress: () => void; label: string }) {
+export function RoundIcon({ icon, onPress, label }: { icon: IconName; onPress: () => void; label: string }) {
   return (
     <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={6} style={({ pressed }) => [s.round, pressed && { backgroundColor: C.surface2 }]}>
-      <MaterialIcons name={icon} size={20} color={C.text} />
+      <Icon name={icon} size={20} color={C.text} />
     </Pressable>
   )
 }
@@ -155,7 +155,7 @@ export function Screen({ title, subtitle, children, right, back = true }: PropsW
   return (
     <Page scroll>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
-        {back && router.canGoBack() ? <RoundIcon icon="arrow-back" label="Back" onPress={() => router.back()} /> : null}
+        {back ? <BackButton /> : null}
         <View style={{ flex: 1 }}>
           <Text style={s.title}>{title}</Text>
           {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
@@ -167,10 +167,10 @@ export function Screen({ title, subtitle, children, right, back = true }: PropsW
   )
 }
 
-export function Pill({ text, color, icon }: { text: string; color: string; icon?: keyof typeof MaterialIcons.glyphMap }) {
+export function Pill({ text, color, icon }: { text: string; color: string; icon?: IconName }) {
   return (
     <View style={[s.pill, { backgroundColor: color }]}>
-      {icon ? <MaterialIcons name={icon} size={13} color="#fff" /> : null}
+      {icon ? <Icon name={icon} size={13} color="#fff" /> : null}
       <Text style={s.pillText} numberOfLines={1}>
         {text}
       </Text>
@@ -197,6 +197,10 @@ export function Big({ children, size = 72, style }: PropsWithChildren<{ size?: n
   return <Text style={[{ fontFamily: F.xb, fontSize: size, letterSpacing: -size / 24, lineHeight: size * 1.08, color: C.text, textAlign: 'center' }, style]}>{children}</Text>
 }
 
+/**
+ * The only two button styles: red primary, and filled dark secondary (#1B1416; `onCard` for #241B1D inside cards).
+ * Legacy kinds ('gold', 'ghost', 'text') render as secondary.
+ */
 export function Btn({
   title,
   onPress,
@@ -205,19 +209,25 @@ export function Btn({
   busy,
   disabled,
   big,
+  onCard,
+  tint,
   style,
 }: {
   title: string
   onPress: () => void
-  kind?: 'primary' | 'gold' | 'ghost' | 'secondary' | 'text'
-  icon?: keyof typeof MaterialIcons.glyphMap
+  kind?: 'primary' | 'secondary' | 'gold' | 'ghost' | 'text'
+  icon?: IconName
   busy?: boolean
   disabled?: boolean
   big?: boolean
+  onCard?: boolean
+  /** text/icon colour of a secondary button (e.g. gold for "Get test money") */
+  tint?: string
   style?: ViewStyle
 }) {
-  const bg = kind === 'primary' ? C.red : kind === 'gold' ? C.gold : kind === 'secondary' || kind === 'ghost' ? C.surface : 'transparent'
-  const fg = kind === 'primary' ? C.white : kind === 'gold' ? C.bg : C.text
+  const primary = kind === 'primary'
+  const bg = primary ? C.red : onCard ? C.surface2 : C.surface
+  const fg = primary ? C.white : (tint ?? (kind === 'gold' ? C.gold : C.text))
   return (
     <Pressable
       onPress={onPress}
@@ -225,15 +235,37 @@ export function Btn({
       accessibilityRole="button"
       style={({ pressed }) => [
         s.btn,
-        { backgroundColor: pressed ? (kind === 'primary' ? C.redPressed : C.surface2) : bg, opacity: disabled ? 0.4 : 1 },
-        kind === 'text' && { minHeight: 48 },
+        { backgroundColor: pressed ? (primary ? C.redPressed : onCard ? C.line : C.surface2) : bg, opacity: disabled ? 0.4 : 1 },
         big && { minHeight: 60 },
         style,
       ]}
     >
-      {busy ? <ActivityIndicator color={fg} /> : icon ? <MaterialIcons name={icon} size={20} color={fg} /> : null}
-      <Text style={[s.btnText, { color: fg }, kind === 'text' && { fontFamily: F.sb, fontSize: 14 }, big && { fontSize: 17 }]}>{title}</Text>
+      {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={20} color={fg} /> : null}
+      <Text style={[s.btnText, { color: fg }, big && { fontSize: 17 }]}>{title}</Text>
     </Pressable>
+  )
+}
+
+/** Back button for pushed screens (top-left, no logo). */
+export function BackButton({ onPress }: { onPress?: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))}
+      accessibilityLabel="Back"
+      hitSlop={6}
+      style={({ pressed }) => [s.round, pressed && { backgroundColor: C.surface2 }]}
+    >
+      <Icon name="back" size={20} color={C.text} />
+    </Pressable>
+  )
+}
+
+/** Round coin badge: brand colour + glyph. */
+export function CoinDot({ symbol, size = 40, color, glyph }: { symbol: string; size?: number; color: string; glyph: string }) {
+  return (
+    <View accessibilityLabel={symbol} style={{ width: size, height: size, borderRadius: 999, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ fontFamily: F.xb, fontSize: size * 0.4, color: C.bg }}>{glyph}</Text>
+    </View>
   )
 }
 
@@ -249,7 +281,7 @@ export function Chip({ label, active, onPress, sub, style }: { label: string; ac
 export function Check({ pass, label, detail }: { pass: boolean; label: string; detail?: string }) {
   return (
     <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-      <MaterialIcons name={pass ? 'check-circle' : 'cancel'} size={18} color={pass ? C.successSoft : C.link} style={{ marginTop: 1 }} />
+      <Icon name={pass ? 'check-circle' : 'cancel'} size={18} color={pass ? C.successSoft : C.link} style={{ marginTop: 1 }} />
       <View style={{ flex: 1 }}>
         <T bold small>
           {label}

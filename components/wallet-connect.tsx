@@ -1,7 +1,7 @@
 // "Connect a wallet" card used by onboarding, Give and Receive. Handles the no-wallet-installed case.
 import React, { useState } from 'react'
 import { View } from 'react-native'
-import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import { useWallet } from '@/lib/signer'
 import { friendlyError, isNoWalletError, openStore, WALLET_APPS } from '@/lib/wallet'
 import { Btn, C, Card, H, T } from './rp'
 
@@ -28,7 +28,7 @@ export function InstallWallet() {
 }
 
 export function useConnect() {
-  const { account, connect } = useMobileWallet()
+  const { account, connect } = useWallet()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [noWallet, setNoWallet] = useState(false)

@@ -1,8 +1,8 @@
+import { Icon, type IconName } from '@/components/icons'
 import React, { useRef, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import { CameraView, useCameraPermissions } from 'expo-camera'
-import { MaterialIcons } from '@expo/vector-icons'
 import { Btn, C, Card, Screen, T } from '@/components/rp'
 import { acceptLink } from '@/lib/engine'
 
@@ -34,7 +34,7 @@ export default function Scan() {
       subtitle="A receive code or an envelope QR"
       right={
         <Pressable onPress={() => router.back()} hitSlop={12}>
-          <MaterialIcons name="close" size={28} color="#fff" />
+          <Icon name="close" size={28} color="#fff" />
         </Pressable>
       }
     >

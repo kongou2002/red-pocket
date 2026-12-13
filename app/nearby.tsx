@@ -1,8 +1,8 @@
 // Hold phones together: waves from the centre, nearby phones pop in, tap one to sign and drop. No internet needed.
+import { Icon, type IconName } from '@/components/icons'
 import React, { useEffect, useState } from 'react'
 import { Pressable, Text, View, useWindowDimensions } from 'react-native'
 import { router } from 'expo-router'
-import { MaterialIcons } from '@expo/vector-icons'
 import { PeerBubble, Radar } from '@/components/art'
 import { useGiftDraft, useSignAndHand } from '@/components/give-form'
 import { Btn, C, F, Logo, Page, RoundIcon, initial } from '@/components/rp'
@@ -120,7 +120,7 @@ export default function NearbyScreen() {
             </Text>
             {code ? <Text style={{ fontSize: 30 }}>{code}</Text> : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <MaterialIcons name="bluetooth" size={14} color={C.muted} />
+              <Icon name="bluetooth" size={14} color={C.muted} />
               <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.muted }}>No internet needed</Text>
             </View>
             {!peers.length ? <Btn title="Use a QR code instead" kind="text" onPress={() => router.replace('/scan')} /> : null}

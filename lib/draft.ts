@@ -1,7 +1,7 @@
 // The gift being composed, shared by the Give keypad, the Nearby radar and the details sheet.
 import { useSyncExternalStore } from 'react'
 
-export type GiftDraftState = { digits: string; symbol: 'SOL' | 'USDC'; greeting: string }
+export type GiftDraftState = { digits: string; symbol: string; greeting: string }
 let draft: GiftDraftState = { digits: '10', symbol: 'SOL', greeting: 'Happy Lunar New Year!' }
 const subs = new Set<() => void>()
 

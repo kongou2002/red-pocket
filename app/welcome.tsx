@@ -7,6 +7,7 @@ import { useKit } from '@/components/give-form'
 import { Btn, C, F, Page } from '@/components/rp'
 import { InstallWallet, useConnect } from '@/components/wallet-connect'
 import { rename, setOnboarded, useEngine } from '@/lib/engine'
+import { createLocalWallet } from '@/lib/signer'
 
 type Step = 'hero' | 'name' | 'fund' | 'kit'
 const sol = (l: number) => `${(l / 1e9).toFixed(l < 1e7 ? 4 : 3)} SOL`
@@ -39,6 +40,18 @@ export default function Welcome() {
     setTryFree(free)
     if (c.account || (await c.run())) setStep('name')
   }
+  const [creating, setCreating] = useState(false)
+  // In-app wallet: a fresh keypair kept only in the Android Keystore (backup from Profile).
+  const startLocal = async () => {
+    setCreating(true)
+    try {
+      await createLocalWallet()
+      setTryFree(devnet)
+      setStep('name')
+    } finally {
+      setCreating(false)
+    }
+  }
   const afterName = () => {
     rename(name)
     setStep(devnet && (tryFree || kit.lamports < 5_000_000) ? 'fund' : 'kit')
@@ -54,9 +67,9 @@ export default function Welcome() {
         <View style={{ gap: 10 }}>
           {c.noWallet ? <InstallWallet /> : null}
           {c.err ? <Small color={C.link}>{c.err}</Small> : null}
-          <Btn title="Connect wallet" icon="account-balance-wallet" busy={c.busy && !tryFree} onPress={() => connectThen(false)} />
-          {devnet ? <Btn title="Try free with test money" kind="text" busy={c.busy && tryFree} onPress={() => connectThen(true)} /> : null}
-          <Small>Phantom · Solflare · Seeker wallet</Small>
+          <Btn title="Connect wallet" icon="wallet" busy={c.busy} onPress={() => connectThen(false)} />
+          <Small color="#6E625F">Seed Vault · Phantom · Solflare</Small>
+          <Btn title="Start without a wallet" kind="secondary" busy={creating} onPress={startLocal} />
         </View>
       </Page>
     )
@@ -87,13 +100,13 @@ export default function Welcome() {
     return (
       <Page>
         <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
-          <Title sub="Devnet test SOL and test USDC. Free, once a day.">{'Free test money'}</Title>
+          <Title sub="Devnet test SOL, USDC, BONK and WIF. Free, once a day.">{'Free test money'}</Title>
           <Small>{kit.balancesAt ? `Wallet: ${sol(kit.lamports)}` : kit.online ? 'Checking wallet…' : 'Offline'}</Small>
           {kit.err ? <Small color={C.link}>{kit.err}</Small> : null}
         </View>
         <View style={{ gap: 6 }}>
-          <Btn title="Get test money" icon="redeem" busy={kit.busy === 'fund'} disabled={!kit.online || !!kit.busy} onPress={async () => (await kit.run('fund')) && setStep('kit')} />
-          <Btn title={kit.lamports > 0 ? 'Continue' : 'Skip'} kind="text" onPress={() => setStep('kit')} />
+          <Btn title="Get test money" icon="hand-coins" busy={kit.busy === 'fund'} disabled={!kit.online || !!kit.busy} onPress={async () => (await kit.run('fund')) && setStep('kit')} />
+          <Btn title={kit.lamports > 0 ? 'Continue' : 'Skip'} kind="secondary" onPress={() => setStep('kit')} />
         </View>
       </Page>
     )
@@ -108,11 +121,11 @@ export default function Welcome() {
       </View>
       <View style={{ gap: 6 }}>
         {kit.ready ? (
-          <Btn title="Start giving" icon="card-giftcard" onPress={finish} />
+          <Btn title="Start giving" onPress={finish} />
         ) : (
           <Btn title="Prepare envelopes" icon="bolt" busy={kit.busy === 'kit'} disabled={!kit.online || !!kit.busy || !kit.account} onPress={async () => (await kit.run('kit')) && finish()} />
         )}
-        <Btn title="Only receiving? Skip" kind="text" onPress={finish} />
+        <Btn title="Only receiving? Skip" kind="secondary" onPress={finish} />
       </View>
     </Page>
   )

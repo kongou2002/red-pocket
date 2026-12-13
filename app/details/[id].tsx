@@ -1,7 +1,7 @@
+import { Icon, type IconName } from '@/components/icons'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Linking, Pressable, Share, Text, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
-import { MaterialIcons } from '@expo/vector-icons'
 import { Accelerometer } from 'expo-sensors'
 import * as Haptics from 'expo-haptics'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated'

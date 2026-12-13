@@ -1,7 +1,7 @@
+import { Icon, type IconName } from '@/components/icons'
 import React, { useMemo } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
-import { MaterialIcons } from '@expo/vector-icons'
 import { Attribution, C, Card, H, HopPath, Screen, T, short, useTick } from '@/components/rp'
 import { useEngine } from '@/lib/engine'
 
@@ -20,7 +20,7 @@ export default function MeshScreen() {
     <Screen title="Mesh" subtitle="Envelopes hop phone to phone until one reaches the internet.">
       <Card tone={transport === 'sim' ? 'gold' : undefined}>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <MaterialIcons name={transport === 'sim' ? 'settings-input-antenna' : 'bluetooth'} size={22} color={C.red} />
+          <Icon name={transport === 'sim' ? 'settings-input-antenna' : 'bluetooth'} size={22} color={C.red} />
           <H style={{ flex: 1 }}>{transport === 'sim' ? 'Simulated radio' : transport === 'nearby' ? 'Nearby Connections' : 'Radio off'}</H>
           <T small bold>{tStatus}</T>
         </View>
@@ -42,7 +42,7 @@ export default function MeshScreen() {
         {peers.length === 0 ? <T muted>No phones in range.</T> : null}
         {peers.map((p) => (
           <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <MaterialIcons name="smartphone" size={22} color={p.online ? C.green : C.amber} />
+            <Icon name="smartphone" size={22} color={p.online ? C.green : C.amber} />
             <T bold style={{ flex: 1 }}>
               {p.name}
             </T>

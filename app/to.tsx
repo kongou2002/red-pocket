@@ -1,7 +1,7 @@
+import { Icon, type IconName } from '@/components/icons'
 import React, { useState } from 'react'
 import { Pressable } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { MaterialIcons } from '@expo/vector-icons'
 import { GiftComposer, OfflineKit, useGiftDraft, useSignAndHand } from '@/components/give-form'
 import { Btn, C, Card, H, Screen, T, short } from '@/components/rp'
 import { readyNonce } from '@/lib/engine'
@@ -20,7 +20,7 @@ export default function GiveTo() {
       subtitle={short(w, 6)}
       right={
         <Pressable onPress={() => router.back()} hitSlop={12}>
-          <MaterialIcons name="close" size={28} color="#fff" />
+          <Icon name="close" size={28} color="#fff" />
         </Pressable>
       }
     >

@@ -1,10 +1,10 @@
-// Receive: you're visible to nearby givers; a QR code as the fallback. Incoming envelopes open by themselves.
+// Receive (pushed from Home): you're visible to nearby givers; a QR code as the fallback. Incoming envelopes open by themselves.
 import React, { useCallback } from 'react'
 import { useFocusEffect } from 'expo-router'
 import { Pressable, Text, View } from 'react-native'
 import QRCode from 'react-qr-code'
-import { useMobileWallet } from '@wallet-ui/react-native-web3js'
-import { Page, C, F, TopBar, short } from '@/components/rp'
+import { useWallet } from '@/lib/signer'
+import { BackButton, Page, C, F, StatusChip, short } from '@/components/rp'
 import { fingerprint } from '@/shared/peers'
 import { ConnectWalletCard } from '@/components/wallet-connect'
 import { addressOf, displayName, setReceiving, useEngine } from '@/lib/engine'
@@ -17,14 +17,17 @@ export default function ReceiveScreen() {
       return () => setReceiving(false)
     }, []),
   )
-  const { account } = useMobileWallet()
+  const { account } = useWallet()
   const receiving = useEngine((s) => s.receiving)
   useEngine((s) => s.me.name)
   const wallet = addressOf(account)
   const link = wallet ? `redpocket://to?w=${wallet}&n=${encodeURIComponent(displayName())}` : ''
   return (
     <Page>
-      <TopBar />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+        <BackButton />
+        <StatusChip />
+      </View>
       {!wallet ? (
         <View style={{ flex: 1, justifyContent: 'center' }}>
           <ConnectWalletCard title="Connect a wallet to receive" />

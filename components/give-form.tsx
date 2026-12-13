@@ -1,9 +1,9 @@
 // The gift composer: a USD amount, SOL or USDC (test USDC on devnet) from the wallet, CoinGecko giftability + exit cap.
+import { Icon, type IconName } from '@/components/icons'
 import React, { useEffect, useMemo, useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
-import { MaterialIcons } from '@expo/vector-icons'
 import { VersionedTransaction } from '@solana/web3.js'
-import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import { useWallet } from '@/lib/signer'
 import * as Haptics from 'expo-haptics'
 import { checkEnvelope, formatAge } from '@/shared/policy'
 import { clusterMint, tokenLabel } from '@/shared/tokens'
@@ -42,7 +42,7 @@ export function useGiftDraft() {
   const symbol = d.symbol
   const greeting = d.greeting
   const setUsd = (v: number) => setDraft({ digits: String(v) })
-  const setSymbol = (v: string) => setDraft({ symbol: v === 'USDC' ? 'USDC' : 'SOL' })
+  const setSymbol = (v: string) => setDraft({ symbol: v })
   const setGreeting = (v: string) => setDraft({ greeting: v })
   const passport = useMemo(() => (passportState ? JSON.parse(passportState.signed.body) : null), [passportState])
   const nowSec = Math.floor(Date.now() / 1000)
@@ -116,7 +116,7 @@ export function GiftComposer({ draft }: { draft: Draft }) {
               }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <MaterialIcons name={active ? 'radio-button-checked' : 'radio-button-unchecked'} size={20} color={active ? C.red : C.muted} />
+                <Icon name={active ? 'radio-button-checked' : 'radio-button-unchecked'} size={20} color={active ? C.red : C.muted} />
                 <T bold style={{ flex: 1 }}>
                   {fmtAmount(o.amount, 6)} {o.entry.symbol} <T small muted>{tokenLabel(o.entry, cluster)}</T>
                 </T>
@@ -164,7 +164,7 @@ export function GiftComposer({ draft }: { draft: Draft }) {
 
 /** Sign the gift with MWA (sign only, no send) and hand it over. Works with no internet. */
 export function useSignAndHand() {
-  const { signTransactions } = useMobileWallet()
+  const { signTransactions } = useWallet()
   return async (draft: Draft, target: { peerId?: string; name: string; wallet: string }): Promise<Packet> => {
     const built = buildGift({ to: target.wallet, symbol: draft.symbol, amount: draft.chosen!.amount, usd: draft.usd, greeting: draft.greeting })
     const signed = (await signTransactions([built.tx]))[0] as VersionedTransaction
@@ -185,7 +185,7 @@ export type KitAction = 'kit' | 'close' | 'fund'
 /** Offline-kit actions shared by the kit card and onboarding: devnet faucet, prepare kit, close kit. */
 export function useKit() {
   useTick()
-  const { account, connect, signTransactions } = useMobileWallet()
+  const { account, connect, signTransactions } = useWallet()
   const allNonces = useEngine((s) => s.nonces)
   const cluster = useEngine((s) => s.settings.cluster)
   const online = useEngine((s) => s.online)
@@ -246,7 +246,7 @@ export function OfflineKit() {
   return (
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <MaterialIcons name="backpack" size={22} color={C.red} />
+        <Icon name="backpack" size={22} color={C.red} />
         <H style={{ flex: 1 }}>Offline kit</H>
         <T small bold style={{ color: ready ? C.green : C.amber }}>
           {ready ? `${ready} envelope${ready > 1 ? 's' : ''} ready` : 'Not ready'}

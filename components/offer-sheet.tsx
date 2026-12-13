@@ -42,7 +42,7 @@ export function OfferSheet() {
             <Text style={{ fontSize: 28 }}>{fingerprint(wallet)}</Text>
           </View>
           <Btn title="Accept · or shake" onPress={() => answerOffer(offer.offerId, true)} />
-          <Btn title="Not now" kind="secondary" onPress={() => answerOffer(offer.offerId, false)} />
+          <Btn title="Not now" kind="secondary" onCard onPress={() => answerOffer(offer.offerId, false)} />
         </View>
       </View>
     </Modal>

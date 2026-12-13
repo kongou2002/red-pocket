@@ -875,6 +875,7 @@ export function sendOffer(peerId: string, usd: number, symbol: string): Promise<
   if (!transport) return Promise.reject(new Error('Radio is off'))
   const offerId = randomId() + randomId()
   transport.send(peerId, { t: 'offer', offerId, usd, symbol, name: displayName() })
+  log(`Asked a nearby phone to accept $${usd} ${symbol}`)
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingOffers.delete(offerId)
@@ -899,11 +900,13 @@ function onOffer(from: string, fromName: string, b: any) {
   if (!state.receiving || !state.wallet) return void transport?.send(from, { t: 'decline', offerId })
   const offer: Offer = { offerId, from, fromName: String(b.name ?? fromName).slice(0, 24), usd, symbol: String(b.symbol ?? '').slice(0, 10), at: Date.now() }
   set((s) => ({ offers: [...s.offers.filter((o) => o.from !== from), offer].slice(-3) }))
+  log(`${offer.fromName} wants to give you $${usd} ${offer.symbol}`)
+  setReceiving(true) // keep visible while the person decides (restarts the 2-minute window)
 }
 
 function onAnswer(from: string, b: any) {
   const p = pendingOffers.get(String(b.offerId))
-  if (!p || p.peer !== from) return // answers only count from the phone we asked
+  if (!p || p.peer !== from) return log(`Ignored an answer to an unknown offer`) // answers only count from the phone we asked
   clearTimeout(p.timer)
   pendingOffers.delete(String(b.offerId))
   if (b.t === 'decline') return p.reject(new Error('They did not accept'))
@@ -920,8 +923,10 @@ export function answerOffer(offerId: string, accept: boolean) {
   const o = state.offers.find((x) => x.offerId === offerId)
   if (!o) return
   set((s) => ({ offers: s.offers.filter((x) => x.offerId !== offerId) }))
+  const there = state.peers.some((p) => p.id === o.from)
   if (accept && state.wallet) transport?.send(o.from, { t: 'accept', offerId, wallet: state.wallet })
   else transport?.send(o.from, { t: 'decline', offerId })
+  log(`${accept ? 'Accepted' : 'Declined'} ${o.fromName}'s offer${there ? '' : ' (their phone is out of range)'}`)
 }
 
 export function markOpened(id: string) {

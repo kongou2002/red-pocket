@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Alert, TextInput, View } from 'react-native'
 import { DEV_BUILD } from '@/lib/dev'
 import { isAllowedApiUrl } from '@/shared/settings-policy'
-import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import { useWallet } from '@/lib/signer'
 import { router } from 'expo-router'
 import { OfflineKit } from '@/components/give-form'
 import { Btn, C, Card, Chip, F, H, Screen, T, short } from '@/components/rp'
@@ -12,7 +12,7 @@ import { CLUSTERS, PASSPORT_PUBKEY, USDC_MAINNET_MINT } from '@/shared/tokens'
 const input = { borderRadius: 14, paddingHorizontal: 14, minHeight: 48, fontSize: 15, fontFamily: F.m, color: C.text, backgroundColor: C.surface2 }
 
 export default function SettingsScreen() {
-  const { account, connect, disconnect } = useMobileWallet()
+  const { account, connect, disconnect } = useWallet()
   const me = useEngine((s) => s.me)
   const settings = useEngine((s) => s.settings)
   const [name, setName] = useState(me.name)
@@ -44,7 +44,7 @@ export default function SettingsScreen() {
         <TextInput value={name} onChangeText={setName} style={input} placeholder="Name shown to nearby phones" placeholderTextColor={C.muted} />
         <Btn title="Save name" kind="secondary" onPress={() => rename(name)} />
         <Btn title="Mesh and radio details" kind="secondary" icon="hub" onPress={() => router.push('/mesh')} />
-        <Btn title="History" kind="secondary" icon="history" onPress={() => router.push('/history')} />
+        <Btn title="History" kind="secondary" icon="history" onPress={() => router.navigate('/activity')} />
       </Card>
       <Card>
         <H>Radio</H>

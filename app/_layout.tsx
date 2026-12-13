@@ -5,7 +5,7 @@ import 'react-native-reanimated'
 import * as SplashScreen from 'expo-splash-screen'
 import { useEffect, useRef } from 'react'
 import { View } from 'react-native'
-import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import { loadLocalWallet, useWallet } from '@/lib/signer'
 import { AppProviders } from '@/components/app-providers'
 import { OfferSheet } from '@/components/offer-sheet'
 import { addressOf, boot, getState, setWallet, useEngine } from '@/lib/engine'
@@ -14,11 +14,14 @@ import { C } from '@/components/rp'
 SplashScreen.preventAutoHideAsync()
 
 function WalletBridge() {
-  const { account } = useMobileWallet()
+  const { account, loaded } = useWallet()
   const address = addressOf(account)
   useEffect(() => {
-    setWallet(address)
-  }, [address])
+    loadLocalWallet()
+  }, [])
+  useEffect(() => {
+    if (loaded) setWallet(address) // wait for the Keystore so an in-app wallet is never briefly "disconnected"
+  }, [address, loaded])
   return null
 }
 
@@ -55,6 +58,9 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: 'fade_from_bottom' }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
+          <Stack.Screen name="give" />
+          <Stack.Screen name="receive" />
+          <Stack.Screen name="backup" />
           <Stack.Screen name="nearby" />
           <Stack.Screen name="envelope/[id]" />
           <Stack.Screen name="details/[id]" options={{ presentation: 'modal' }} />
