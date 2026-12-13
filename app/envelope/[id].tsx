@@ -215,7 +215,7 @@ function Settled({ r, usd, units, meme, details, close }: { r: PacketRecord; usd
           style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 56, borderRadius: 18, backgroundColor: pressed ? C.surface2 : C.surface })}
         >
           <Logo size={18} />
-          <Text style={{ fontFamily: F.b, fontSize: 16, color: C.text }}>Give back</Text>
+          <Text style={{ fontFamily: F.b, fontSize: 16, color: C.text }}>{r.role === 'receiver' ? 'Give back' : 'Give again'}</Text>
         </Pressable>
         <Btn title="Done" onPress={() => router.replace('/')} style={{ flex: 1 }} />
       </View>
