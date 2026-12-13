@@ -107,30 +107,30 @@ export function GiftComposer({ draft }: { draft: Draft }) {
               key={o.entry.symbol}
               onPress={() => setSymbol(o.entry.symbol)}
               style={{
-                borderWidth: 1.5,
-                borderColor: active ? C.red : C.line,
+                borderWidth: 2,
+                borderColor: active ? '#E5363B' : C.line,
                 borderRadius: 14,
                 padding: 12,
-                backgroundColor: active ? '#FFF1F1' : '#fff',
+                backgroundColor: '#1B1416',
                 gap: 4,
               }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Icon name={active ? 'radio-button-checked' : 'radio-button-unchecked'} size={20} color={active ? C.red : C.muted} />
-                <T bold style={{ flex: 1 }}>
-                  {fmtAmount(o.amount, 6)} {o.entry.symbol} <T small muted>{tokenLabel(o.entry, cluster)}</T>
+                <Icon name={active ? 'radio-button-checked' : 'radio-button-unchecked'} size={20} color={active ? '#E5363B' : '#9C8E8A'} />
+                <T bold style={{ flex: 1, color: '#F7F2F0' }}>
+                  {o.entry.symbol} <T small style={{ color: '#9C8E8A' }}>{tokenLabel(o.entry, cluster)}</T>
                 </T>
                 <T small bold style={{ color: blocked ? C.red : o.enough ? C.green : C.amber }}>
                   {blocked ? 'Blocked' : !o.enough ? 'Not enough' : 'Giftable'}
                 </T>
               </View>
-              <T small muted>
+              <T small style={{ color: '#9C8E8A' }}>
                 1 {o.entry.symbol} = {fmtUsd(o.entry.priceUsd)} · balance {fmtAmount(o.bal)} {o.entry.symbol}
               </T>
-              <T small muted>
+              <T small style={{ color: '#9C8E8A' }}>
                 {blocked
                   ? o.check.checks.filter((c: any) => !c.pass).map((c: any) => c.detail).join(' · ')
-                  : `Exit cap ${fmtUsd(o.capUsd)} per envelope · ${o.entry.poolName} on ${o.entry.dex}`}
+                  : `Max per envelope ${fmtUsd(o.capUsd)} · ${o.entry.poolName} on ${o.entry.dex}`}
               </T>
             </Pressable>
           )
