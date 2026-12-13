@@ -206,3 +206,17 @@ func TestHTTPRoutesAndLanding(t *testing.T) {
 		t.Fatalf("bad id %d", rec.Code)
 	}
 }
+
+func TestEndedPocketStaysEnded(t *testing.T) {
+	s := newStore(t, 5, 20)
+	k := newKey(t)
+	register(t, s, k, 3)
+	ts := time.Now().Unix()
+	if _, err := s.Host(k.id, HostReq{TS: ts, Sig: k.sign(HostMessage(k.id, ts)), Open: false}); err != nil {
+		t.Fatal(err)
+	}
+	register(t, s, k, 3) // a late re-register must not reopen it
+	if _, err := s.Claim("ip", k.id, ClaimReq{Wallet: wallet(t), Name: "x", Entropy: "a1b2c3d4", Device: "device-zzzz"}); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("ended pocket accepted a claim: %v", err)
+	}
+}

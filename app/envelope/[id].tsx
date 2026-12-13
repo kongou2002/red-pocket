@@ -41,7 +41,7 @@ export default function EnvelopeScreen() {
 /** Opened/sent → (Done, once settled) → success screen. Envelopes already settled when opened go straight there. */
 function Opened(p: { r: PacketRecord; usd: number; units: string; meme?: boolean; details: React.ReactNode; close: () => void; fetchedAt?: number }) {
   const [showSettled, setShowSettled] = useState(p.r.receipt?.status === 'confirmed')
-  if (showSettled) return <Settled r={p.r} usd={p.usd} details={p.details} close={p.close} />
+  if (showSettled) return <Settled r={p.r} usd={p.usd} units={p.units} meme={p.meme} details={p.details} close={p.close} />
   return <OnItsWay {...p} onDone={() => (p.r.receipt?.status === 'confirmed' ? setShowSettled(true) : p.close())} />
 }
 
@@ -164,7 +164,7 @@ function OnItsWay({ r, usd, units, meme, details, onDone, fetchedAt }: { r: Pack
 }
 
 /** Settled on Solana: the big check, the path, the Explorer link. */
-function Settled({ r, usd, details, close }: { r: PacketRecord; usd: number; details: React.ReactNode; close: () => void }) {
+function Settled({ r, usd, units, meme, details, close }: { r: PacketRecord; usd: number; units: string; meme?: boolean; details: React.ReactNode; close: () => void }) {
   const rc = r.receipt!
   const word = r.role === 'receiver' ? 'Received' : r.role === 'giver' ? 'Sent' : 'Delivered'
   // Privacy: never name the phones that carried it.
@@ -180,8 +180,18 @@ function Settled({ r, usd, details, close }: { r: PacketRecord; usd: number; det
           <Text style={{ fontFamily: F.b, fontSize: 18, color: C.text, marginTop: 6 }}>{word}</Text>
         </FadeUp>
         <FadeUp delay={400}>
-          <CountUp to={usd} style={{ fontFamily: F.xb, fontSize: 44, letterSpacing: -1.5, color: C.text }} />
+          {/* Meme coins: the coin amount is the headline, USD small underneath. */}
+          {meme ? (
+            <Text style={{ fontFamily: F.xb, fontSize: 40, letterSpacing: -1.5, color: C.text, textAlign: 'center' }}>{units}</Text>
+          ) : (
+            <CountUp to={usd} style={{ fontFamily: F.xb, fontSize: 44, letterSpacing: -1.5, color: C.text }} />
+          )}
         </FadeUp>
+        {meme ? (
+          <FadeUp delay={450}>
+            <Text style={{ fontFamily: F.sb, fontSize: 14, color: C.muted, marginTop: -8 }}>${usd.toFixed(2)}</Text>
+          </FadeUp>
+        ) : null}
         <FadeUp delay={500}>
           <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.muted, textAlign: 'center' }}>{path}</Text>
         </FadeUp>

@@ -5,10 +5,10 @@ import { Pressable, ScrollView, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming, Easing } from 'react-native-reanimated'
-import { useReduceMotion } from '@/components/art'
+import { Envelope, useReduceMotion } from '@/components/art'
 import { C, F, useTick } from '@/components/rp'
 import { TAB_SPACE } from '@/components/tabbar'
-import { useEngine, type PacketRecord } from '@/lib/engine'
+import { useEngine, type HostPocket, type PacketRecord } from '@/lib/engine'
 import { fmtQty, lookOf } from '@/lib/holdings'
 import { giftValue, verifyPacket } from '@/shared/gift'
 
@@ -47,7 +47,17 @@ function view(r: PacketRecord) {
   const sym = r.packet.meta.symbol ?? ''
   const settled = r.receipt?.status === 'confirmed' // receipts are stored only when verified
   const failed = r.receipt?.status === 'failed'
-  const title = r.role === 'receiver' ? `${r.packet.meta.from?.name ?? 'Someone'} gave you` : r.role === 'giver' ? `You gave ${r.toName ?? 'someone'}` : 'Carried for someone nearby'
+  const from = r.packet.meta.from?.name ?? 'Someone'
+  const title =
+    r.role === 'receiver'
+      ? r.pocketKind === 'payout'
+        ? `${from}'s lucky pocket`
+        : `${from} gave you`
+      : r.role === 'giver'
+        ? r.pocketKind === 'chip'
+          ? `Chipped in · ${r.toName ?? 'a pocket'}`
+          : `You gave ${r.toName ?? 'someone'}`
+        : 'Carried for someone nearby'
   const sign = r.role === 'receiver' ? '+' : r.role === 'giver' ? '−' : ''
   const status = settled ? '✓ On Solana' : failed ? 'Failed' : r.doubleSigned ? 'Double-signed' : r.status === 'submitting' ? 'Settling now' : r.hint ? 'Reported · checking' : 'Waiting for relay'
   return { qty, usd, sym, settled, failed, title, sign, status }
@@ -57,9 +67,21 @@ export default function Activity() {
   useTick(30_000)
   const packetMap = useEngine((s) => s.packets)
   const [tab, setTab] = useState<Tab>('All')
-  const all = useMemo(() => Object.values(packetMap).sort((a, b) => b.firstSeen - a.firstSeen), [packetMap])
+  const pocketMap = useEngine((s) => s.pockets)
+  // Payouts this phone signed for its own pockets are grouped into one row per pocket (open it for the details).
+  const items = useMemo(() => {
+    const out: ({ kind: 'packet'; at: number; r: PacketRecord } | { kind: 'host'; at: number; pk: HostPocket })[] = []
+    for (const r of Object.values(packetMap)) if (!(r.role === 'giver' && r.pocketKind === 'payout' && pocketMap[r.pocket ?? ''])) out.push({ kind: 'packet', at: r.firstSeen, r })
+    for (const pk of Object.values(pocketMap)) out.push({ kind: 'host', at: pk.createdAt, pk })
+    return out.sort((a, b) => b.at - a.at)
+  }, [packetMap, pocketMap])
+  const all = Object.values(packetMap)
   const waiting = all.filter((r) => r.role !== 'relay' && r.receipt?.status !== 'confirmed' && r.receipt?.status !== 'failed').length
-  const list = all.filter((r) => tab === 'All' || (tab === 'Received' && r.role === 'receiver') || (tab === 'Sent' && r.role === 'giver') || (tab === 'Pockets' && (r as any).pocket))
+  const list = items.filter((it) =>
+    it.kind === 'host'
+      ? tab === 'All' || tab === 'Pockets'
+      : tab === 'All' || (tab === 'Received' && it.r.role === 'receiver') || (tab === 'Sent' && it.r.role === 'giver') || (tab === 'Pockets' && !!it.r.pocket),
+  )
   let last = ''
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: C.bg }}>
@@ -89,11 +111,13 @@ export default function Activity() {
             {tab === 'Pockets' ? 'No lucky pockets yet.' : 'Nothing here yet. Give one from Home, or open Receive when someone wants to give you one.'}
           </Text>
         ) : null}
-        {list.map((r) => {
-          const v = view(r)
-          const day = dayOf(r.firstSeen)
+        {list.map((it) => {
+          const day = dayOf(it.at)
           const header = day !== last ? day : null
           last = day
+          if (it.kind === 'host') return <HostRow key={it.pk.id} pk={it.pk} header={header} packets={packetMap} />
+          const r = it.r
+          const v = view(r)
           const look = lookOf(v.sym)
           const statusText = (
             <Text style={{ fontFamily: F.sb, fontSize: 12, color: v.settled ? C.successSoft : v.failed || r.doubleSigned ? C.link : C.gold }}>{v.status}</Text>
@@ -102,7 +126,7 @@ export default function Activity() {
             <View key={r.packet.id}>
               {header ? <Text style={{ fontFamily: F.b, fontSize: 12, color: '#6E625F', paddingTop: 14, paddingBottom: 6 }}>{header}</Text> : null}
               <Pressable
-                onPress={() => router.push(`/envelope/${r.packet.id}`)}
+                onPress={() => router.push(r.role === 'receiver' && r.pocketKind === 'payout' && r.pocket ? `/pocket/${r.pocket}` : `/envelope/${r.packet.id}`)}
                 style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, borderBottomWidth: 1, borderBottomColor: C.surface, opacity: pressed ? 0.7 : 1 })}
               >
                 <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: look.color, alignItems: 'center', justifyContent: 'center' }}>
@@ -127,5 +151,39 @@ export default function Activity() {
         })}
       </ScrollView>
     </SafeAreaView>
+  )
+}
+
+function HostRow({ pk, header, packets }: { pk: HostPocket; header: string | null; packets: Record<string, PacketRecord> }) {
+  const live = pk.status === 'live'
+  const pending = pk.claims.filter((c) => packets[c.packetId]?.receipt?.status !== 'confirmed').length
+  const total = Number(pk.totalRaw) / 10 ** pk.decimals
+  const meme = !['SOL', 'USDC'].includes(pk.symbol)
+  const status = live ? (pending ? `Live · ${pending} waiting for relay` : 'Live') : pending ? `Ended · ${pending} waiting for relay` : '✓ Ended · on Solana'
+  const statusText = <Text style={{ fontFamily: F.sb, fontSize: 12, color: live || pending ? C.gold : C.successSoft }}>{status}</Text>
+  return (
+    <View>
+      {header ? <Text style={{ fontFamily: F.b, fontSize: 12, color: '#6E625F', paddingTop: 14, paddingBottom: 6 }}>{header}</Text> : null}
+      <Pressable
+        onPress={() => router.push(`/host/${pk.id}`)}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, borderBottomWidth: 1, borderBottomColor: C.surface, opacity: pressed ? 0.7 : 1 })}
+      >
+        <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' }}>
+          <Envelope w={20} h={26} color="#FFFFFF" flap="#FFD7D8" />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Text numberOfLines={1} style={{ fontFamily: F.b, fontSize: 15, color: C.text }}>
+            Your lucky pocket
+          </Text>
+          {live ? <Pulse>{statusText}</Pulse> : statusText}
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 3 }}>
+          <Text style={{ fontFamily: F.b, fontSize: 14, color: C.text, fontVariant: ['tabular-nums'] }}>
+            {pk.claims.length} of {pk.n} opened
+          </Text>
+          <Text style={{ fontFamily: F.sb, fontSize: 12, color: C.muted, fontVariant: ['tabular-nums'] }}>{meme ? fmtQty(total, pk.symbol) : `$${pk.totalUsd.toFixed(2)}`}</Text>
+        </View>
+      </Pressable>
+    </View>
   )
 }

@@ -1290,6 +1290,7 @@ async function deviceId() {
 export async function linkPocket(id: string) {
   const pk = state.pockets[id]
   if (!pk) throw new Error('Unknown pocket')
+  if (pk.status !== 'live') throw new Error('This pocket has ended')
   if (!state.online) throw new Error('Invite links need internet')
   const ts = Math.floor(Date.now() / 1000)
   const taken = pk.claims.filter((c) => c.via !== 'link').length

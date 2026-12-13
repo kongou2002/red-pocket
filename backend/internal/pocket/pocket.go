@@ -207,7 +207,7 @@ func (s *Store) Register(ip string, q RegisterReq) (*Public, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p, ok := s.pockets[q.ID]; ok { // re-register = refresh (idempotent)
-		p.HostSeen, p.Open = s.Now(), true
+		p.HostSeen = s.Now() // an ended pocket stays ended (only the signed host poll can reopen it)
 		if q.Taken > p.Taken {
 			p.Taken = q.Taken
 		}
