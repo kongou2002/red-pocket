@@ -8,6 +8,7 @@ import * as Haptics from 'expo-haptics'
 import { Icon } from '@/components/icons'
 import { BackButton, C, CoinDot, F, Page, StatusChip } from '@/components/rp'
 import { useDraftState } from '@/lib/draft'
+import { useKit } from '@/components/give-form'
 import { finishPocket, myNoncesReady, preparePocket, useEngine } from '@/lib/engine'
 import { fmtQty, lookOf } from '@/lib/holdings'
 import { useWallet } from '@/lib/signer'
@@ -28,6 +29,8 @@ export default function Lucky() {
   const [people, setPeople] = useState(3)
   const [split, setSplit] = useState<Split>('lucky')
   const [busy, setBusy] = useState(false)
+  const kit = useKit()
+  const need = Math.max(0, people - ready)
   const [err, setErr] = useState<string | null>(null)
   const entry = passport ? JSON.parse(passport.signed.body).tokens.find((t: any) => t.symbol === symbol) : null
   const qty = entry?.priceUsd ? total / entry.priceUsd : 0
@@ -35,6 +38,10 @@ export default function Lucky() {
 
   const start = async () => {
     setErr(null)
+    if (need > 0) {
+      await kit.run('kit', need + 1) // one spare for an ordinary gift
+      return
+    }
     setBusy(true)
     try {
       const plan = await preparePocket({ usd: total, symbol, n: people, split })
@@ -125,17 +132,17 @@ export default function Lucky() {
       </View>
 
       <Text style={{ fontFamily: F.sb, fontSize: 12, color: err ? C.link : C.gold, textAlign: 'center', minHeight: 32 }}>
-        {err ?? (!online ? 'Starting a pocket needs internet once' : ready < people ? `Needs ${people} offline envelopes · top up in Profile › Nearby` : '')}
+        {err ?? kit.err ?? (!online ? 'Starting a pocket needs internet once' : need > 0 ? `Each person needs an offline envelope · ${ready} of ${people} ready` : '')}
       </Text>
       <Pressable
-        disabled={busy || !online}
+        disabled={busy || !!kit.busy || !online}
         onPress={start}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? C.redPressed : C.red, borderRadius: 18, padding: 6, paddingRight: 18, minHeight: 60, opacity: busy || !online ? 0.5 : 1 })}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? C.redPressed : C.red, borderRadius: 18, padding: 6, paddingRight: 18, minHeight: 60, opacity: busy || !!kit.busy || !online ? 0.5 : 1 })}
       >
         <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: C.redPressed, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="keyboard-double-arrow-right" size={26} color={C.white} />
         </View>
-        <Text style={{ fontFamily: F.b, fontSize: 17, color: C.white }}>{busy ? 'Starting the pocket…' : 'Hold phones to share'}</Text>
+        <Text style={{ fontFamily: F.b, fontSize: 17, color: C.white }}>{busy ? 'Starting the pocket…' : kit.busy ? 'Preparing envelopes…' : need > 0 ? `Prepare ${Math.min(5, need + 1)} offline envelopes` : 'Hold phones to share'}</Text>
       </Pressable>
     </Page>
   )

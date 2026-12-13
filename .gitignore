@@ -56,3 +56,4 @@ modules/*/android/.cxx/
 # video work: raw recordings and renders are large
 video/raw/
 video/out/
+video/norm/

@@ -202,14 +202,14 @@ export function useKit() {
     if (online) kitCost(3).then(setCost).catch(() => {})
   }, [online, cluster])
 
-  const run = async (kind: KitAction): Promise<boolean> => {
+  const run = async (kind: KitAction, count = 3): Promise<boolean> => {
     setErr(null)
     setBusy(kind)
     try {
       const acct = account ?? (await connect())
       const wallet = addressOf(acct)!
       if (kind === 'kit') {
-        const plan = await prepareKit(wallet, 3)
+        const plan = await prepareKit(wallet, Math.max(1, Math.min(5, count))) // 5 nonce accounts per transaction at most
         const [signed] = await signTransactions([plan.tx])
         await finishKit(signed, plan)
       } else if (kind === 'close') {

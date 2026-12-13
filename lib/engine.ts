@@ -1179,7 +1179,10 @@ async function onJoin(from: string, b: any) {
   if (existing) {
     // they missed the packet: send it again
     const r = state.packets[existing.packetId]
-    if (r) transport?.send(from, { t: 'packet', packet: r.packet })
+    if (r) {
+      transport?.send(from, { t: 'packet', packet: r.packet })
+      forward(r.packet.id)
+    }
     return
   }
   if (wallet === state.wallet) return fail('That is your own pocket')
@@ -1229,6 +1232,7 @@ async function onJoin(from: string, b: any) {
   })
   transport?.send(from, { t: 'packet', packet })
   markForwarded(packet.id, from)
+  forward(packet.id) // also hand it to every other neighbour: if the direct link drops, it reaches the joiner through the mesh
   log(`${name} opened a share of your lucky pocket ($${usd.toFixed(2)})`)
   announcePockets()
   if (state.online) submit(packet.id)
