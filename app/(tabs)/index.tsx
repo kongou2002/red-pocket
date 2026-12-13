@@ -1,4 +1,5 @@
 // Give: a huge amount, a keypad, one action ("Hold phones to give"). Everything else lives behind Details.
+import { OFFLINE_CAP_USD } from '@/shared/gift'
 import React from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { router } from 'expo-router'
@@ -29,6 +30,8 @@ export default function GiveScreen() {
         ? { text: 'Waiting for prices (needs internet once)', fix: undefined }
         : usd <= 0
           ? { text: 'Enter an amount', fix: undefined }
+          : usd > OFFLINE_CAP_USD
+            ? { text: `Offline gifts are up to $${OFFLINE_CAP_USD} each`, fix: undefined }
           : draft.chosen && !draft.chosen.enough
             ? other?.enough && other.check.ok
               ? { text: `Not enough ${draft.symbol} · Use ${other.entry.symbol}`, fix: () => setDraft({ symbol: other.entry.symbol === 'USDC' ? 'USDC' : 'SOL' }) }

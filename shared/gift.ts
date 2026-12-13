@@ -18,6 +18,12 @@ const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
 const SYSTEM_PROGRAM = '11111111111111111111111111111111'
 export const DEFAULT_TTL = 8 // max relay hops after the receiver
 export const MAX_PACKET_AGE_SEC = 72 * 3600 // relays drop packets older than this
+/** Offline gifts can be double-spent until they settle, so one offline envelope is capped. */
+export const OFFLINE_CAP_USD = 50
+/** A snapshot older than this (vs the packet's createdAt) is flagged: the giver used a stale price. */
+export const MAX_SNAPSHOT_LAG_SEC = 6 * 3600
+/** createdAt more than this far in the future is flagged: the giver's clock is wrong or it was forged. */
+export const MAX_FUTURE_SEC = 10 * 60
 
 const enc = new TextEncoder()
 export const toB64 = (u8: Uint8Array): string =>
@@ -225,7 +231,8 @@ export function makePacket(p: { signedTx: string; priceSnapshot: Signed; from?: 
   }
 }
 
-export type PacketCheck = { ok: boolean; errors: string[]; gift: GiftInfo | null; snapshot: Passport | null; latest: Passport | null }
+/** `flags` are non-fatal warnings the UI shows (over the offline cap, stale price, clock in the future). */
+export type PacketCheck = { ok: boolean; errors: string[]; flags: string[]; gift: GiftInfo | null; snapshot: Passport | null; latest: Passport | null }
 
 /**
  * What every hop runs before storing or forwarding a packet. Forged or mismatched packets are dropped.
@@ -237,6 +244,7 @@ export function verifyPacket(
   pinned?: string,
 ): PacketCheck {
   const errors: string[] = []
+  const flags: string[] = []
   let gift: GiftInfo | null = null
   try {
     gift = inspectGiftTx(packet.signedTx)
@@ -256,6 +264,7 @@ export function verifyPacket(
       // The USD label is the sender's claim: it must equal amount x committed rate (within max($0.01, 1%)).
       const usd = (Number(gift.transfer.amountRaw) / 10 ** entry.decimals) * entry.priceUsd
       if (!usdMatches(gift.memo.usd, usd)) errors.push(`memo says $${gift.memo.usd.toFixed(2)} but the transfer is worth $${usd.toFixed(2)}`)
+      if (usd > OFFLINE_CAP_USD + 0.01) flags.push(`over the $${OFFLINE_CAP_USD} offline limit`)
     }
   }
   let latest: Passport | null = null
@@ -267,7 +276,25 @@ export function verifyPacket(
   if (!(packet.ttl >= 0)) errors.push('ttl exhausted')
   if (nowSec - (packet.createdAt ?? 0) > MAX_PACKET_AGE_SEC) errors.push('packet too old')
   const fatal = errors.filter((e) => !e.startsWith('latest quote'))
-  return { ok: fatal.length === 0, errors, gift, snapshot: snap.ok ? snap.passport : null, latest }
+  return { ok: fatal.length === 0, errors, flags, gift, snapshot: snap.ok ? snap.passport : null, latest }
+}
+
+/**
+ * Two held packets spending the same durable nonce (same nonce account + value) with different signatures: only one
+ * can ever land, so the giver signed the same money twice. Returns the ids of every packet involved.
+ */
+export function doubleSigned(packets: { id: string; nonceAccount: string | null; nonceValue: string }[]): Set<string> {
+  const seen = new Map<string, string[]>()
+  for (const p of packets) {
+    if (!p.nonceAccount) continue
+    const k = `${p.nonceAccount}:${p.nonceValue}`
+    const ids = seen.get(k) ?? []
+    if (!ids.includes(p.id)) ids.push(p.id)
+    seen.set(k, ids)
+  }
+  const out = new Set<string>()
+  for (const ids of seen.values()) if (ids.length > 1) ids.forEach((i) => out.add(i))
+  return out
 }
 
 /** The memo's USD label vs the value the transfer actually carries at the committed rate. */

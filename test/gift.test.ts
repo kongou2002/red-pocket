@@ -186,3 +186,13 @@ test('security #4: a memo USD label that does not match amount x rate is fatal',
   const ok = makePacket({ signedTx: signedGift({ memoOverride: close }).b64, priceSnapshot: passport, from: {}, to: {}, symbol: 'USDC' })
   assert.equal(verifyPacket(ok, now, passportPub).ok, true)
 })
+
+test('security #8: an envelope over the offline cap is flagged on the receive side', () => {
+  const now = Math.floor(Date.now() / 1000)
+  // 7,500 units at $0.008 = $60 > $50 cap
+  const memo = giftMemo({ usd: 60, rate: 0.008, snap: snapshotHash(passport) })
+  const p = makePacket({ signedTx: signedGift({ amountRaw: 7_500_000_000n, memoOverride: memo }).b64, priceSnapshot: passport, from: {}, to: {}, symbol: 'USDC' })
+  const v = verifyPacket(p, now, passportPub)
+  assert.equal(v.ok, true, v.errors.join())
+  assert.ok(v.flags.some((f) => f.includes('offline limit')))
+})

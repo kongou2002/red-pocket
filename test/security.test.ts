@@ -173,3 +173,19 @@ test('#7 hop tokens are random per hop', () => {
   assert.match(hopToken(rnd), /^[0-9a-f]{16}$/)
   assert.notEqual(hopToken(rnd), hopToken(rnd))
 })
+
+// ---- #8 offline honesty: per-envelope cap, double-signed detection
+import { OFFLINE_CAP_USD, doubleSigned } from '../shared/gift'
+
+test('#8 packets reusing one durable nonce with different signatures are all flagged', () => {
+  const bad = doubleSigned([
+    { id: 'sigA', nonceAccount: 'N1', nonceValue: 'h1' },
+    { id: 'sigB', nonceAccount: 'N1', nonceValue: 'h1' }, // same nonce, second signature
+    { id: 'sigC', nonceAccount: 'N1', nonceValue: 'h2' }, // next nonce value: fine
+    { id: 'sigA', nonceAccount: 'N1', nonceValue: 'h1' }, // the same packet seen twice is not a double-sign
+    { id: 'sigD', nonceAccount: null, nonceValue: 'h1' },
+  ])
+  assert.deepEqual([...bad].sort(), ['sigA', 'sigB'])
+  assert.equal(doubleSigned([{ id: 'x', nonceAccount: 'N', nonceValue: 'v' }, { id: 'x', nonceAccount: 'N', nonceValue: 'v' }]).size, 0)
+  assert.equal(OFFLINE_CAP_USD, 50)
+})

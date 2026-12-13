@@ -108,7 +108,7 @@ function Closed({ r, verified, details, symbol }: { r: PacketRecord; verified: b
           <Text style={{ fontFamily: F.xb, fontSize: 28, letterSpacing: -0.6, color: C.text }}>Shake to open</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <MaterialIcons name={verified ? 'check' : 'close'} size={15} color={verified ? C.successSoft : C.link} />
-            <Text style={{ fontFamily: F.sb, fontSize: 13, color: verified ? C.successSoft : C.link }}>{verified ? 'Price verified' : 'Could not verify'}</Text>
+            <Text style={{ fontFamily: F.sb, fontSize: 13, color: verified ? C.successSoft : C.link }}>{verified ? 'Price checked · money on the way' : 'Could not verify'}</Text>
           </View>
         </View>
       </View>
@@ -126,6 +126,7 @@ function OnItsWay({ r, usd, units, details, onDone, fetchedAt }: { r: PacketReco
   const settled = r.receipt?.status === 'confirmed'
   // Real relay state: phones reached so far (the giver's own hop included); the receipt's route once it is back.
   const reached = (r.receipt?.route ?? r.packet.hopPath).length
+  const warnings = [...(r.doubleSigned ? ['Double-signed: only one of these can settle'] : []), ...verifyPacket(r.packet).flags]
   const status = settled ? 'Done' : failed ? 'Failed' : r.status === 'submitting' ? 'Settling now' : r.hint ? 'Reported · checking' : 'Waiting for internet'
   return (
     <Page>
@@ -145,12 +146,13 @@ function OnItsWay({ r, usd, units, details, onDone, fetchedAt }: { r: PacketReco
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {settled ? <MaterialIcons name="check-circle" size={16} color={C.success} /> : null}
-            <Text style={{ fontFamily: F.b, fontSize: 14, color: C.text }}>{settled ? 'Settled on Solana' : 'On its way to Solana'}</Text>
+            <Text style={{ fontFamily: F.b, fontSize: 14, color: C.text }}>{settled ? 'Settled on Solana' : 'Not on Solana yet'}</Text>
           </View>
           <Text style={{ fontFamily: F.sb, fontSize: 12, color: settled ? C.successSoft : failed ? C.link : C.gold }}>{status}</Text>
         </View>
         <HopDots reached={reached} settled={settled} failed={failed} />
         {failed ? <T small style={{ color: C.link }}>{r.receipt?.err}</T> : null}
+        {!settled && warnings.length ? <T small style={{ color: C.gold }}>{warnings.join(' · ')}</T> : null}
       </View>
       <Attribution fetchedAt={fetchedAt} />
       <Btn title="Done" onPress={onDone} style={{ marginTop: 10 }} />

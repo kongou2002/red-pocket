@@ -36,7 +36,7 @@ export type Signed = { body: string; sig: string; signer: string; minis?: Record
 import type { Hop, Packet } from '@/shared/gift'
 import { DEFAULT_API_URL as POLICY_DEFAULT_API_URL, sanitizeSettings } from '@/shared/settings-policy'
 import { DEV_BUILD } from './dev'
-import { PACKET_VERSION, hopToken, sanitizePacket } from '@/shared/gift'
+import { OFFLINE_CAP_USD, PACKET_VERSION, doubleSigned, hopToken, sanitizePacket } from '@/shared/gift'
 const rnd = (n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n))
 import { newRadioId } from '@/shared/peers'
 import { receiptTrust, verifyAttestation } from '@/shared/receipt'
@@ -75,6 +75,8 @@ export type PacketRecord = {
   toName?: string
   /** This phone submitted it and saw it on the chain (local only). */
   settledHere?: boolean
+  /** Another held packet spends the same durable nonce with a different signature: at most one can land. */
+  doubleSigned?: boolean
   forwardedTo: string[]
   /** Only verified receipts (this phone checked the chain, or a valid API attestation) land here. */
   receipt?: Receipt
@@ -509,6 +511,7 @@ export function buildGift(input: { to: string; symbol: string; amount: number; u
   const entry = JSON.parse(mini.body).tokens[0]
   const cluster = state.settings.cluster
   const mint = clusterMint(token, cluster)
+  if (input.usd > OFFLINE_CAP_USD) throw new Error(`Offline gifts are limited to $${OFFLINE_CAP_USD} each`)
   const amountRaw = BigInt(Math.floor(input.amount * 10 ** token.decimals))
   const have = BigInt(state.balances[mint] ?? '0')
   if (amountRaw > have) throw new Error(`Not enough ${token.symbol} in this wallet`)
@@ -669,10 +672,33 @@ export function acceptPacket(raw: Packet, from: { id: string; name: string }) {
       [packet.id]: { packet, role: isMine ? 'receiver' : 'relay', status: 'carrying', receivedFrom: from.id, forwardedTo: [], firstSeen: Date.now(), myTok },
     },
   }))
+  markDoubleSigned()
   log(isMine ? `A red envelope for you from ${packet.meta.from?.name ?? 'someone'}!` : `Carrying an envelope ${packet.id.slice(0, 6)}… for someone nearby`)
   if (state.online) submit(packet.id)
   else forward(packet.id)
   return { ok: true as const, id: packet.id, duplicate: false }
+}
+
+/** Flag every held packet that shares a durable nonce with another, differently signed packet. */
+function markDoubleSigned() {
+  const recs = Object.values(state.packets)
+  const held = recs.map((r) => {
+    try {
+      const g = inspectGiftTx(r.packet.signedTx)
+      return { id: r.packet.id, nonceAccount: g.nonceAccount, nonceValue: g.nonceValue }
+    } catch {
+      return { id: r.packet.id, nonceAccount: null, nonceValue: '' }
+    }
+  })
+  const bad = doubleSigned(held)
+  const fresh = recs.filter((r) => bad.has(r.packet.id) && !r.doubleSigned)
+  if (!fresh.length) return
+  log(`Warning: ${bad.size} envelopes reuse the same single-use nonce (double-signed); only one can settle`)
+  set((s) => {
+    const packets = { ...s.packets }
+    for (const r of fresh) packets[r.packet.id] = { ...packets[r.packet.id], doubleSigned: true }
+    return { packets }
+  })
 }
 
 function mergeMini(signed: Signed, data: any, via: string): PassportState {

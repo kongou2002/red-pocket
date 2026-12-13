@@ -84,6 +84,9 @@ function Opened({ r, v, wallet }: { r: any; v: ReturnType<typeof verifyPacket>; 
       </Animated.View>
       <Card>
         <H>Verified on this phone, offline</H>
+        <T small style={{ color: C.gold }}>Offline gifts are final only when settled.</T>
+        {r.doubleSigned ? <Check pass={false} label="Double-signed" detail="Another envelope spends the same single-use nonce; only one can settle" /> : null}
+        {v.flags.map((f) => <Check key={f} pass={false} label={f} />)}
         <Check pass={!v.gift?.errors?.length} label="Signed by the giver's wallet" detail={short(v.gift?.payer, 6)} />
         <Check pass={mine || r.role !== 'receiver'} label={r.role === 'receiver' ? 'Pays your wallet' : `Pays ${r.toName ?? 'the receiver'}`} detail={short(v.gift?.transfer?.destination, 6)} />
         <Check pass={!!snap} label="CoinGecko snapshot signed by the Red Pocket API" detail={snap ? `fetched ${new Date(snap.fetchedAt * 1000).toLocaleTimeString()}` : undefined} />
