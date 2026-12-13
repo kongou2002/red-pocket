@@ -40,6 +40,11 @@ import { OFFLINE_CAP_USD, PACKET_VERSION, doubleSigned, hopToken, sanitizePacket
 const rnd = (n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n))
 import { newRadioId, relayEvictions } from '@/shared/peers'
 import { receiptTrust, verifyAttestation } from '@/shared/receipt'
+import * as SecureStore from 'expo-secure-store'
+import { Keypair } from '@solana/web3.js'
+import bs58 from 'bs58'
+import { commitOf, isHex, newEntropy, newSeed, parsePayoutMsg, payoutMsg, pickIndex, setupMemo, endMemo, splitShares, POCKET_MAX_PEOPLE, POCKET_MAX_USD, type Split } from '@/shared/pocket'
+import { buildPocketEndTx, buildPocketSetupTx } from '@/shared/pocket-tx'
 export type { Hop, Packet }
 
 /**
@@ -84,10 +89,45 @@ export type PacketRecord = {
   hint?: Receipt
   opened?: boolean
   firstSeen: number
+  /** Lucky pocket this packet belongs to (payout from it, or a chip-in to it). */
+  pocket?: string
+  pocketKind?: 'payout' | 'chip'
 }
 /** cluster missing = devnet (kits made before the network switch existed). seed set = created by this wallet (closable). */
 export type NonceSlot = { account: string; value: string | null; state: 'ready' | 'used'; giftId?: string; cluster?: Cluster; seed?: string }
 const slotCluster = (n: NonceSlot): Cluster => n.cluster ?? 'devnet'
+/** A lucky pocket this phone hosts. Secrets (pocket key, seed) live in the Keystore, never here. */
+export type HostPocket = {
+  id: string // the pocket's public key
+  cluster: Cluster
+  symbol: string
+  mint: string
+  decimals: number
+  totalRaw: string
+  totalUsd: number
+  n: number
+  split: Split
+  commit: string
+  shares: string[] // remaining share amounts (raw)
+  nonces: { account: string; value: string }[] // unused durable nonces now owned by the pocket key
+  claims: { packetId: string; name: string; wallet: string; amountRaw: string; usd: number; entropy: string; nonce: string; at: number }[]
+  status: 'live' | 'ended'
+  createdAt: number
+  setupSig: string
+  endSig?: string
+}
+/** A pocket announced by a nearby host (joiner side, not persisted). */
+export type NearbyPocket = {
+  id: string
+  from: string // radio id of the host phone
+  host: string
+  symbol: string
+  totalUsd: number
+  n: number
+  split: Split
+  claims: { name: string; usd: number }[]
+  at: number
+}
 export type Offer = { offerId: string; from: string; fromName: string; usd: number; symbol: string; at: number }
 export type Peer = Neighbour & { wallet?: string; receiving?: boolean; online?: boolean; seen: number }
 export type PassportState = {
@@ -120,6 +160,10 @@ export type State = {
   packets: Record<string, PacketRecord>
   log: { at: number; text: string }[]
   ready: boolean
+  pockets: Record<string, HostPocket>
+  nearbyPockets: Record<string, NearbyPocket>
+  /** Pockets this phone asked to join: pocket id -> entropy sent (not persisted). */
+  myJoins: Record<string, { entropy: string; at: number; error?: string }>
 }
 
 const DEFAULTS: State = {
@@ -141,9 +185,12 @@ const DEFAULTS: State = {
   packets: {},
   log: [],
   ready: false,
+  pockets: {},
+  nearbyPockets: {},
+  myJoins: {},
 }
 
-const PERSIST: (keyof State)[] = ['me', 'onboarded', 'settings', 'passport', 'nonces', 'balances', 'balancesAt', 'packets', 'log', 'pastIds']
+const PERSIST: (keyof State)[] = ['me', 'onboarded', 'settings', 'passport', 'nonces', 'balances', 'balancesAt', 'packets', 'log', 'pastIds', 'pockets']
 const KEY = 'redpocket:v1'
 
 let state: State = DEFAULTS
@@ -201,13 +248,14 @@ export async function boot() {
   const packets = Object.fromEntries(
     Object.entries(state.packets).map(([id, r]) => [id, r.status === 'submitting' ? { ...r, status: 'carrying' as const } : r]),
   )
-  set({ ready: true, peers: [], packets, receiving: false, offers: [] })
+  set({ ready: true, peers: [], packets, receiving: false, offers: [], nearbyPockets: {}, myJoins: {} })
   const queued = Object.values(packets).filter((r) => r.status === 'carrying').length
   if (queued) log(`Restored ${queued} envelope${queued > 1 ? 's' : ''} from the queue`)
   // A stranger sees the welcome first; radios (and their permission prompts) start once onboarding is done.
   if (state.onboarded) restartTransport()
   checkOnline()
   timers.push(setInterval(checkOnline, 5000))
+  timers.push(setInterval(() => state.peers.length && announcePockets(), 5000))
   timers.push(setInterval(() => state.online && refreshOnline().catch(() => {}), 60_000))
 }
 
@@ -495,6 +543,11 @@ export async function finishDevnetFunds(signed: { serialize(): Uint8Array }, dat
 }
 
 // ---------------------------------------------------------------- giving (works offline)
+/** How many offline envelopes (ready durable nonces) this wallet has on the current network. */
+export function myNoncesReady() {
+  return myNonces().filter((n) => n.state === 'ready' && n.value).length
+}
+
 export function readyNonce() {
   return myNonces().find((n) => n.state === 'ready' && n.value)
 }
@@ -534,6 +587,7 @@ export function handOver(
   signed: VersionedTransaction,
   built: ReturnType<typeof buildGift>,
   target: { peerId?: string; name: string; wallet: string },
+  extra: Pick<PacketRecord, 'pocket' | 'pocketKind'> = {},
 ) {
   const signedTx = Buffer.from(signed.serialize()).toString('base64')
   const packet = makePacket({
@@ -551,7 +605,7 @@ export function handOver(
       ...s.balances,
       [built.mint]: String(BigInt(s.balances[built.mint] ?? '0') - built.amountRaw),
     },
-    packets: { ...s.packets, [packet.id]: { packet, role: 'giver', status: 'carrying', forwardedTo: [], firstSeen: Date.now(), myTok, toName: target.name } },
+    packets: { ...s.packets, [packet.id]: { packet, role: 'giver', status: 'carrying', forwardedTo: [], firstSeen: Date.now(), myTok, toName: target.name, ...extra } },
   }))
   if (target.peerId) {
     transport?.send(target.peerId, { t: 'packet', packet })
@@ -575,6 +629,7 @@ export function acceptLink(p64: string) {
 
 // ---------------------------------------------------------------- mesh protocol
 function sayHello() {
+  announcePockets()
   transport?.broadcast({
     t: 'hello',
     name: displayName(),
@@ -626,6 +681,9 @@ async function handleFrame(f: { from: string; fromName?: string; body: any }) {
     return
   }
   if (b.t === 'offer') return onOffer(f.from, f.fromName ?? 'Someone', b)
+  if (b.t === 'pocket') return onPocketAnnounce(f.from, b)
+  if (b.t === 'join') return void onJoin(f.from, b).catch((e) => log(`Join failed: ${e?.message ?? e}`))
+  if (b.t === 'join-fail') return onJoinFail(b)
   if (b.t === 'accept' || b.t === 'decline') return onAnswer(f.from, b)
   if (b.t === 'packet') return void acceptPacket(b.packet as Packet, { id: f.from, name: f.fromName ?? f.from })
   if (b.t === 'receipt') return void acceptReceipt(b.receipt as Receipt, f.from)
@@ -658,6 +716,13 @@ export function acceptPacket(raw: Packet, from: { id: string; name: string }) {
     return { ok: true as const, id: packet.id, duplicate: true }
   }
   const isMine = !!state.wallet && paysOwner(v.gift!.transfer, state.wallet)
+  const payout = parsePayoutMsg(v.gift?.memo?.msg)
+  const pocketTag: Pick<PacketRecord, 'pocket' | 'pocketKind'> =
+    isMine && payout && v.gift?.payer && state.myJoins[v.gift.payer]
+      ? { pocket: v.gift.payer, pocketKind: 'payout' }
+      : Object.values(state.pockets).find((pk) => paysOwner(v.gift!.transfer, pk.id))
+        ? { pocket: Object.values(state.pockets).find((pk) => paysOwner(v.gift!.transfer, pk.id))!.id, pocketKind: 'chip' }
+        : {}
   const myTok = hopToken(rnd)
   packet.hopPath = [...packet.hopPath, { tok: myTok, online: state.online, at: now() }]
   if (state.online && state.passport) {
@@ -669,7 +734,7 @@ export function acceptPacket(raw: Packet, from: { id: string; name: string }) {
   set((s) => ({
     packets: {
       ...s.packets,
-      [packet.id]: { packet, role: isMine ? 'receiver' : 'relay', status: 'carrying', receivedFrom: from.id, forwardedTo: [], firstSeen: Date.now(), myTok },
+      [packet.id]: { packet, role: isMine ? 'receiver' : 'relay', status: 'carrying', receivedFrom: from.id, forwardedTo: [], firstSeen: Date.now(), myTok, ...pocketTag },
     },
   }))
   markDoubleSigned()
@@ -927,6 +992,300 @@ export function answerOffer(offerId: string, accept: boolean) {
   if (accept && state.wallet) transport?.send(o.from, { t: 'accept', offerId, wallet: state.wallet })
   else transport?.send(o.from, { t: 'decline', offerId })
   log(`${accept ? 'Accepted' : 'Declined'} ${o.fromName}'s offer${there ? '' : ' (their phone is out of range)'}`)
+}
+
+// ---------------------------------------------------------------- lucky pockets
+const POCKET_KEY = (id: string) => `redpocket.pocket.${id}`
+const SECURE: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
+const pocketKeys = new Map<string, { kp: Keypair; seed: string }>()
+
+async function pocketSecret(id: string) {
+  const hit = pocketKeys.get(id)
+  if (hit) return hit
+  const raw = await SecureStore.getItemAsync(POCKET_KEY(id), SECURE)
+  if (!raw) throw new Error('The pocket key is missing on this phone')
+  const j = JSON.parse(raw)
+  const v = { kp: Keypair.fromSecretKey(bs58.decode(j.secret)), seed: String(j.seed) }
+  pocketKeys.set(id, v)
+  return v
+}
+
+export type PocketPlan = {
+  tx: VersionedTransaction
+  kp: Keypair
+  seed: string
+  pocket: Omit<HostPocket, 'setupSig'>
+  lastValidBlockHeight: number
+}
+
+/** Start a lucky pocket (needs internet once): fund an ephemeral pocket key and hand it N durable nonces. */
+export async function preparePocket(input: { usd: number; symbol: string; n: number; split: Split }): Promise<PocketPlan> {
+  if (!state.wallet) throw new Error('Connect your wallet first')
+  if (!state.online) throw new Error('Starting a pocket needs internet once. Sharing it works offline.')
+  if (!(input.n >= 2 && input.n <= POCKET_MAX_PEOPLE)) throw new Error(`2 to ${POCKET_MAX_PEOPLE} people`)
+  if (!(input.usd > 0 && input.usd <= POCKET_MAX_USD)) throw new Error(`Pockets hold up to $${POCKET_MAX_USD}`)
+  await refreshOnline().catch(() => {})
+  const token = GIFT_TOKENS.find((t) => t.symbol === input.symbol)
+  const mini = state.passport?.signed.minis?.[input.symbol]
+  if (!token || !mini) throw new Error('No CoinGecko price for that coin yet')
+  const entry = JSON.parse(mini.body).tokens[0]
+  const cluster = state.settings.cluster
+  const mint = clusterMint(token, cluster)
+  const totalRaw = BigInt(Math.floor((input.usd / entry.priceUsd) * 10 ** token.decimals))
+  const have = BigInt(state.balances[mint] ?? '0')
+  if (totalRaw > have) throw new Error(`Not enough ${token.symbol} in this wallet`)
+  const free = myNonces().filter((n) => n.state === 'ready' && n.value)
+  if (free.length < input.n) throw new Error(`You need ${input.n} offline envelopes (you have ${free.length}). Top up the kit first.`)
+  const seed = newSeed(rnd)
+  const shares = splitShares(totalRaw, input.n, input.split, seed)
+  const maxUsd = (Number(shares.reduce((a, b) => (b > a ? b : a))) / 10 ** token.decimals) * entry.priceUsd
+  if (maxUsd > OFFLINE_CAP_USD) throw new Error(`The luckiest share would be over $${OFFLINE_CAP_USD}. Lower the total or add people.`)
+  const kp = Keypair.generate()
+  const nonces = free.slice(0, input.n).map((n) => ({ account: n.account, value: n.value! }))
+  const commit = commitOf(seed)
+  const { blockhash, lastValidBlockHeight } = await connectionFor(cluster).getLatestBlockhash('confirmed')
+  const tx = buildPocketSetupTx({
+    host: state.wallet,
+    pocket: kp.publicKey.toBase58(),
+    mint,
+    decimals: token.decimals,
+    totalRaw,
+    n: input.n,
+    nonces: nonces.map((n) => n.account),
+    memo: setupMemo({ n: input.n, split: input.split, commit }),
+    blockhash,
+  })
+  return {
+    tx,
+    kp,
+    seed,
+    lastValidBlockHeight,
+    pocket: {
+      id: kp.publicKey.toBase58(),
+      cluster,
+      symbol: token.symbol,
+      mint,
+      decimals: token.decimals,
+      totalRaw: String(totalRaw),
+      totalUsd: input.usd,
+      n: input.n,
+      split: input.split,
+      commit,
+      shares: shares.map(String),
+      nonces,
+      claims: [],
+      status: 'live',
+      createdAt: Date.now(),
+    },
+  }
+}
+
+export async function finishPocket(signed: { serialize(): Uint8Array }, plan: PocketPlan) {
+  // Keep the key safe BEFORE any money moves to it.
+  await SecureStore.setItemAsync(POCKET_KEY(plan.pocket.id), JSON.stringify({ secret: bs58.encode(plan.kp.secretKey), seed: plan.seed }), SECURE)
+  pocketKeys.set(plan.pocket.id, { kp: plan.kp, seed: plan.seed })
+  const sig = await sendSigned(signed, plan.pocket.cluster, plan.lastValidBlockHeight)
+  const handed = new Set(plan.pocket.nonces.map((n) => n.account))
+  set((s) => ({
+    pockets: { ...s.pockets, [plan.pocket.id]: { ...plan.pocket, setupSig: sig } },
+    nonces: s.nonces.filter((n) => !handed.has(n.account)),
+  }))
+  refreshOnline().catch(() => {})
+  log(`Lucky pocket ready: ${plan.pocket.n} shares of $${plan.pocket.totalUsd} ${plan.pocket.symbol} (setup ${sig.slice(0, 8)}…)`)
+  announcePockets()
+  return plan.pocket.id
+}
+
+function announcePockets() {
+  if (!transport) return
+  for (const pk of Object.values(state.pockets)) {
+    if (pk.status !== 'live' || pk.cluster !== state.settings.cluster) continue
+    transport.broadcast({
+      t: 'pocket',
+      id: pk.id,
+      host: displayName(),
+      symbol: pk.symbol,
+      totalUsd: pk.totalUsd,
+      n: pk.n,
+      split: pk.split,
+      claims: pk.claims.map((c) => ({ name: c.name, usd: c.usd })),
+    })
+  }
+}
+
+function onPocketAnnounce(from: string, b: any) {
+  let id: string
+  try {
+    id = new PublicKey(String(b.id)).toBase58()
+  } catch {
+    return
+  }
+  if (state.pockets[id]) return // our own
+  const n = Math.min(POCKET_MAX_PEOPLE, Math.max(1, Number(b.n) || 0))
+  const claims = (Array.isArray(b.claims) ? b.claims : []).slice(0, n).map((c: any) => ({ name: String(c?.name ?? '?').slice(0, 24), usd: Math.max(0, Number(c?.usd) || 0) }))
+  const np: NearbyPocket = {
+    id,
+    from,
+    host: String(b.host ?? 'Someone').slice(0, 24),
+    symbol: String(b.symbol ?? '').slice(0, 10),
+    totalUsd: Math.max(0, Number(b.totalUsd) || 0),
+    n,
+    split: b.split === 'equal' ? 'equal' : 'lucky',
+    claims,
+    at: Date.now(),
+  }
+  set((s) => ({ nearbyPockets: { ...s.nearbyPockets, [id]: np } }))
+  // A join can be lost (the host's radio restarted, a link dropped): ask again until the share arrives.
+  const j = state.myJoins[id]
+  const got = Object.values(state.packets).some((r) => r.pocket === id && r.pocketKind === 'payout')
+  if (j && !j.error && !got && Date.now() - j.at > 4000 && state.wallet) {
+    set((s) => ({ myJoins: { ...s.myJoins, [id]: { ...j, at: Date.now() } } }))
+    transport?.send(from, { t: 'join', id, wallet: state.wallet, name: displayName(), entropy: j.entropy })
+  }
+}
+
+/** Joiner: ask the host's phone for a share. The wallet goes to that one phone only. */
+export function joinPocket(id: string) {
+  const np = state.nearbyPockets[id]
+  if (!np) throw new Error('That pocket is out of range')
+  if (!state.wallet) throw new Error('Connect your wallet first')
+  if (!transport) throw new Error('Radio is off')
+  const prev = state.myJoins[id]
+  const entropy = prev?.entropy ?? newEntropy(rnd)
+  set((s) => ({ myJoins: { ...s.myJoins, [id]: { entropy, at: Date.now() } } }))
+  transport.send(np.from, { t: 'join', id, wallet: state.wallet, name: displayName(), entropy })
+  log(`Asked to join ${np.host}'s lucky pocket`)
+}
+
+function onJoinFail(b: any) {
+  const id = String(b.id ?? '')
+  if (!state.myJoins[id]) return
+  set((s) => ({ myJoins: { ...s.myJoins, [id]: { ...s.myJoins[id], error: String(b.reason ?? 'Could not join').slice(0, 80) } } }))
+}
+
+/** Host: give the next share to a joiner, signed by the pocket key (no wallet prompt). */
+async function onJoin(from: string, b: any) {
+  const pk = state.pockets[String(b.id)]
+  if (!pk || pk.status !== 'live') return
+  const fail = (reason: string) => transport?.send(from, { t: 'join-fail', id: pk.id, reason })
+  let wallet: string
+  try {
+    wallet = new PublicKey(String(b.wallet)).toBase58()
+  } catch {
+    return fail('Invalid wallet')
+  }
+  if (!isHex(b.entropy, 8)) return fail('Invalid join')
+  const existing = pk.claims.find((c) => c.wallet === wallet)
+  if (existing) {
+    // they missed the packet: send it again
+    const r = state.packets[existing.packetId]
+    if (r) transport?.send(from, { t: 'packet', packet: r.packet })
+    return
+  }
+  if (wallet === state.wallet) return fail('That is your own pocket')
+  if (!pk.shares.length || !pk.nonces.length) return fail('This pocket is empty')
+  const mini = state.passport?.signed.minis?.[pk.symbol]
+  if (!mini) return fail('No price on the host phone')
+  const entry = JSON.parse(mini.body).tokens[0]
+  const { kp, seed } = await pocketSecret(pk.id)
+  const live = state.pockets[pk.id] // re-read after the await
+  if (!live.shares.length || !live.nonces.length || live.claims.some((c) => c.wallet === wallet)) return
+  const k = live.claims.length
+  const idx = pickIndex(seed, b.entropy, k, live.shares.length)
+  const amountRaw = BigInt(live.shares[idx])
+  const nonce = live.nonces[0]
+  const usd = Math.round((Number(amountRaw) / 10 ** live.decimals) * entry.priceUsd * 100) / 100
+  const tx = buildGiftTx({
+    from: pk.id,
+    to: wallet,
+    mint: live.mint,
+    decimals: live.decimals,
+    amountRaw,
+    nonceAccount: nonce.account,
+    nonceValue: nonce.value,
+    memo: giftMemo({ usd, rate: entry.priceUsd, snap: snapshotHash(mini), msg: payoutMsg(k + 1, live.n, b.entropy) }),
+  })
+  tx.sign([kp])
+  const packet = makePacket({ signedTx: Buffer.from(tx.serialize()).toString('base64'), priceSnapshot: mini, from: { name: displayName() }, symbol: live.symbol, cluster: live.cluster })
+  const myTok = hopToken(rnd)
+  packet.hopPath = [{ tok: myTok, online: state.online, at: now() }]
+  const name = String(b.name ?? 'Someone').slice(0, 24)
+  set((s) => {
+    const cur = s.pockets[pk.id]
+    const shares = [...cur.shares]
+    shares.splice(idx, 1)
+    return {
+      pockets: {
+        ...s.pockets,
+        [pk.id]: {
+          ...cur,
+          shares,
+          nonces: cur.nonces.slice(1),
+          claims: [...cur.claims, { packetId: packet.id, name, wallet, amountRaw: String(amountRaw), usd, entropy: b.entropy, nonce: nonce.account, at: Date.now() }],
+        },
+      },
+      packets: { ...s.packets, [packet.id]: { packet, role: 'giver', status: 'carrying', forwardedTo: [], firstSeen: Date.now(), myTok, toName: name, pocket: pk.id, pocketKind: 'payout' } },
+    }
+  })
+  transport?.send(from, { t: 'packet', packet })
+  markForwarded(packet.id, from)
+  log(`${name} opened a share of your lucky pocket ($${usd.toFixed(2)})`)
+  announcePockets()
+  if (state.online) submit(packet.id)
+}
+
+/** Host: end the pocket (needs internet). Returns what is not needed by unsettled payouts and reveals the seed. */
+export async function endPocket(id: string) {
+  const pk = state.pockets[id]
+  if (!pk) throw new Error('Unknown pocket')
+  if (!state.online || !state.wallet) throw new Error('Ending a pocket needs internet')
+  const { kp, seed } = await pocketSecret(id)
+  const connection = connectionFor(pk.cluster)
+  const pending = pk.claims.filter((c) => state.packets[c.packetId]?.receipt?.status !== 'confirmed')
+  const keepRaw = pending.reduce((a, c) => a + BigInt(c.amountRaw), 0n)
+  const native = pk.mint === 'native'
+  const settledNonces = pk.claims.filter((c) => !pending.includes(c)).map((c) => c.nonce)
+  const freeAddrs = [...pk.nonces.map((n) => n.account), ...settledNonces]
+  const infos = freeAddrs.length ? await connection.getMultipleAccountsInfo(freeAddrs.map((a) => new PublicKey(a))) : []
+  const freeNonces = freeAddrs.map((a, i) => ({ address: a, lamports: infos[i]?.lamports ?? 0 })).filter((n) => n.lamports > 0)
+  const lamports = BigInt(await connection.getBalance(kp.publicKey))
+  let tokenBal = 0n
+  if (!native) {
+    const ata = getAssociatedTokenAddressSync(new PublicKey(pk.mint), kp.publicKey, true)
+    const bal = await connection.getTokenAccountBalance(ata).catch(() => null)
+    tokenBal = BigInt(bal?.value.amount ?? '0')
+  }
+  const refundRaw = native ? 0n : tokenBal > keepRaw ? tokenBal - keepRaw : 0n
+  const closeTokenAccount = !native && keepRaw === 0n
+  // lamports the pocket must keep: pending payouts (fee + the joiner's token account rent), rent-exemption, this fee
+  const keepLamports = pending.length ? BigInt(pending.length) * 2_044_280n + 890_880n + (native ? keepRaw : 0n) : 0n
+  const refundLamports = lamports - keepLamports - 5_000n > 0n ? lamports - keepLamports - 5_000n : 0n
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed')
+  const tx = buildPocketEndTx({
+    host: state.wallet,
+    pocket: id,
+    mint: pk.mint,
+    decimals: pk.decimals,
+    refundRaw,
+    closeTokenAccount,
+    freeNonces,
+    refundLamports,
+    memo: endMemo(seed),
+    blockhash,
+  })
+  tx.sign([kp])
+  const sig = await sendSigned(tx, pk.cluster, lastValidBlockHeight)
+  set((s) => ({ pockets: { ...s.pockets, [id]: { ...s.pockets[id], status: 'ended', endSig: sig, nonces: [] } } }))
+  refreshOnline().catch(() => {})
+  log(`Pocket ended: the rest went back to your wallet, seed revealed (${sig.slice(0, 8)}…)${pending.length ? `; ${pending.length} payouts still on their way` : ''}`)
+  return sig
+}
+
+/** Joiner: chip in. An ordinary gift from this wallet to the pocket address ("Goes to Lan's pocket"). */
+export function chipInTarget(id: string) {
+  const np = state.nearbyPockets[id]
+  if (!np) throw new Error('That pocket is out of range')
+  return { peerId: np.from, name: `${np.host}'s pocket`, wallet: id }
 }
 
 export function markOpened(id: string) {

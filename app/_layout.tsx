@@ -39,7 +39,7 @@ function IncomingEnvelopes() {
     for (const r of Object.values(packets)) {
       if (seen.current.has(r.packet.id)) continue
       seen.current.add(r.packet.id)
-      if (r.role === 'receiver' && !r.opened) router.push(`/envelope/${r.packet.id}`)
+      if (r.role === 'receiver' && !r.opened && !r.pocket) router.push(`/envelope/${r.packet.id}`) // pocket payouts open on the pocket screen
     }
   }, [packets, ready])
   return null
