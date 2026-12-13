@@ -77,6 +77,7 @@ export type PacketRecord = {
 /** cluster missing = devnet (kits made before the network switch existed). seed set = created by this wallet (closable). */
 export type NonceSlot = { account: string; value: string | null; state: 'ready' | 'used'; giftId?: string; cluster?: Cluster; seed?: string }
 const slotCluster = (n: NonceSlot): Cluster => n.cluster ?? 'devnet'
+export type Offer = { offerId: string; from: string; fromName: string; usd: number; symbol: string; at: number }
 export type Peer = Neighbour & { wallet?: string; receiving?: boolean; online?: boolean; seen: number }
 export type PassportState = {
   signed: Signed
@@ -101,6 +102,8 @@ export type State = {
   balances: Record<string, string> // mint on the current cluster ('native' for SOL) -> raw amount
   balancesAt: number
   peers: Peer[]
+  /** Incoming "X wants to give you $N" offers waiting for this phone's answer (not persisted). */
+  offers: Offer[]
   packets: Record<string, PacketRecord>
   log: { at: number; text: string }[]
   ready: boolean
@@ -115,6 +118,7 @@ const DEFAULTS: State = {
   transportStatus: 'off',
   wallet: null,
   receiving: true,
+  offers: [],
   passport: null,
   nonces: [],
   balances: {},
@@ -217,6 +221,7 @@ export function restartTransport() {
     sayHello()
     for (const n of nbs) if (!prev.has(n.id)) onNewNeighbour(n.id)
   })
+  ;(transport as any).onWarn?.((m: string) => log(m))
   transport.onFrame((f) => handleFrame(f).catch((e) => log(`frame error: ${e?.message ?? e}`)))
   transport.start({ id: state.me.id, name: displayName() })
 }
@@ -599,6 +604,8 @@ async function handleFrame(f: { from: string; fromName?: string; body: any }) {
     for (const r of Object.values(state.packets)) if (r.receipt) receiptToReceiver(r.packet, r.receipt, f.from)
     return
   }
+  if (b.t === 'offer') return onOffer(f.from, f.fromName ?? 'Someone', b)
+  if (b.t === 'accept' || b.t === 'decline') return onAnswer(f.from, b)
   if (b.t === 'packet') return void acceptPacket(b.packet as Packet, { id: f.from, name: f.fromName ?? f.from })
   if (b.t === 'receipt') return void acceptReceipt(b.receipt as Receipt, f.from)
 }
@@ -802,6 +809,64 @@ function receiptToReceiver(packet: Packet, receipt: Receipt, only?: string) {
     if (only && p.id !== only) continue
     if (p.wallet === packet.meta.to.wallet && !receiptDelivered.has(`${receipt.id}:${p.id}`)) sendReceipt(receipt, p.id)
   }
+}
+
+// ---------------------------------------------------------------- receiver-confirm handshake
+// The giver never signs for a wallet it learned from a broadcast: it sends an offer to one phone, that phone's
+// person accepts on their own screen (seeing their own 3-emoji code), and only the accept carries the wallet.
+const pendingOffers = new Map<string, { peer: string; resolve: (v: { wallet: string; name: string }) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+
+export function sendOffer(peerId: string, usd: number, symbol: string): Promise<{ wallet: string; name: string }> {
+  if (!transport) return Promise.reject(new Error('Radio is off'))
+  const offerId = randomId() + randomId()
+  transport.send(peerId, { t: 'offer', offerId, usd, symbol, name: displayName() })
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingOffers.delete(offerId)
+      reject(new Error('No answer from that phone'))
+    }, 60_000)
+    pendingOffers.set(offerId, { peer: peerId, resolve, reject, timer })
+  })
+}
+
+export function cancelOffers() {
+  for (const [id, p] of pendingOffers) {
+    clearTimeout(p.timer)
+    p.reject(new Error('Cancelled'))
+    pendingOffers.delete(id)
+  }
+}
+
+function onOffer(from: string, fromName: string, b: any) {
+  const offerId = String(b.offerId ?? '').slice(0, 40)
+  const usd = Number(b.usd)
+  if (!offerId || !(usd > 0)) return
+  if (!state.receiving || !state.wallet) return void transport?.send(from, { t: 'decline', offerId })
+  const offer: Offer = { offerId, from, fromName: String(b.name ?? fromName).slice(0, 24), usd, symbol: String(b.symbol ?? '').slice(0, 10), at: Date.now() }
+  set((s) => ({ offers: [...s.offers.filter((o) => o.from !== from), offer].slice(-3) }))
+}
+
+function onAnswer(from: string, b: any) {
+  const p = pendingOffers.get(String(b.offerId))
+  if (!p || p.peer !== from) return // answers only count from the phone we asked
+  clearTimeout(p.timer)
+  pendingOffers.delete(String(b.offerId))
+  if (b.t === 'decline') return p.reject(new Error('They did not accept'))
+  try {
+    const wallet = new PublicKey(String(b.wallet)).toBase58()
+    p.resolve({ wallet, name: state.peers.find((x) => x.id === from)?.name ?? 'them' })
+  } catch {
+    p.reject(new Error('That phone sent an invalid wallet'))
+  }
+}
+
+/** The receiver's answer to an offer: accepting sends this phone's wallet to that one phone only. */
+export function answerOffer(offerId: string, accept: boolean) {
+  const o = state.offers.find((x) => x.offerId === offerId)
+  if (!o) return
+  set((s) => ({ offers: s.offers.filter((x) => x.offerId !== offerId) }))
+  if (accept && state.wallet) transport?.send(o.from, { t: 'accept', offerId, wallet: state.wallet })
+  else transport?.send(o.from, { t: 'decline', offerId })
 }
 
 export function markOpened(id: string) {

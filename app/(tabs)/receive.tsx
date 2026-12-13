@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native'
 import QRCode from 'react-qr-code'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { Page, C, F, TopBar, short } from '@/components/rp'
+import { fingerprint } from '@/shared/peers'
 import { ConnectWalletCard } from '@/components/wallet-connect'
 import { addressOf, displayName, setReceiving, useEngine } from '@/lib/engine'
 
@@ -29,6 +30,8 @@ export default function ReceiveScreen() {
           <View style={{ alignItems: 'center', gap: 4 }}>
             <Text style={{ fontFamily: F.b, fontSize: 16, color: C.text }}>{displayName()}</Text>
             <Text style={{ fontFamily: F.sb, fontSize: 12.5, color: C.muted }}>{short(wallet, 5)}</Text>
+            <Text style={{ fontFamily: F.sb, fontSize: 12.5, color: C.muted, marginTop: 8 }}>Your code</Text>
+            <Text style={{ fontSize: 30 }}>{fingerprint(wallet)}</Text>
           </View>
           <Pressable
             onPress={() => setReceiving(!receiving)}

@@ -1,12 +1,13 @@
 // Hold phones together: waves from the centre, nearby phones pop in, tap one to sign and drop. No internet needed.
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Pressable, Text, View, useWindowDimensions } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { PeerBubble, Radar } from '@/components/art'
 import { useGiftDraft, useSignAndHand } from '@/components/give-form'
 import { Btn, C, F, Logo, Page, RoundIcon, initial } from '@/components/rp'
-import { getState, restartTransport, useEngine } from '@/lib/engine'
+import { cancelOffers, getState, restartTransport, sendOffer, useEngine } from '@/lib/engine'
+import { fingerprint } from '@/shared/peers'
 import { fixRadioIssue, radioIssueOf } from '@/lib/transport-nearby'
 import { friendlyError } from '@/lib/wallet'
 
@@ -39,19 +40,29 @@ export default function NearbyScreen() {
   const tStatus = useEngine((s) => s.transportStatus)
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [phase, setPhase] = useState<'idle' | 'asking' | 'signing'>('idle')
+  const [code, setCode] = useState<string | null>(null)
+  useEffect(() => () => cancelOffers(), [])
   const issue = transport === 'off' ? 'unsupported' : radioIssueOf(tStatus)
 
   const drop = async (p: (typeof peers)[number]) => {
-    if (!p.wallet || busy) return
+    if (!p.receiving || busy) return
     setErr(null)
+    setCode(null)
     setBusy(p.id)
     try {
-      const packet = await signAndHand(draft, { peerId: p.id, name: p.name, wallet: p.wallet })
+      // Ask first: their phone shows the offer and their own code; only their accept carries the wallet.
+      setPhase('asking')
+      const acc = await sendOffer(p.id, draft.usd, draft.symbol)
+      setCode(fingerprint(acc.wallet))
+      setPhase('signing')
+      const packet = await signAndHand(draft, { peerId: p.id, name: p.name, wallet: acc.wallet })
       router.replace(`/envelope/${packet.id}`)
     } catch (e) {
       setErr(friendlyError(e))
     } finally {
       setBusy(null)
+      setPhase('idle')
     }
   }
 
@@ -83,13 +94,13 @@ export default function NearbyScreen() {
           {peers.slice(0, SLOTS.length).map((p, i) => {
             const slot = SLOTS[i]
             const rad = (slot.a * Math.PI) / 180
-            const can = !!p.wallet && p.receiving !== false && p.wallet !== wallet
+            const can = !!p.receiving
             const bubble = can ? 64 : 52
             const x = size / 2 + Math.cos(rad) * slot.r * size - bubble / 2
             const y = size / 2 + Math.sin(rad) * slot.r * size - bubble / 2
             return (
               <Pressable key={p.id} onPress={() => drop(p)} disabled={!can || !!busy} style={{ position: 'absolute', left: x, top: y, width: bubble + 20, marginLeft: -10, alignItems: 'center' }}>
-                <PeerBubble label={initial(p.name)} name={busy === p.id ? 'Signing…' : p.name} halo={can && (busy === p.id || i === 0)} dim={!can} size={bubble} />
+                <PeerBubble label={initial(p.name)} name={busy === p.id && code ? `${p.name} ${code}` : p.name} halo={can && (busy === p.id || i === 0)} dim={!can} size={bubble} />
               </Pressable>
             )
           })}
@@ -105,8 +116,9 @@ export default function NearbyScreen() {
         ) : (
           <>
             <Text style={{ fontFamily: F.xb, fontSize: 22, letterSpacing: -0.4, color: C.text }}>
-              {busy ? 'Sign in your wallet' : peers.some((p) => p.wallet) ? 'Tap a phone' : 'Looking for phones…'}
+              {phase === 'asking' ? 'Waiting for them to accept' : phase === 'signing' ? 'Codes match? Sign' : peers.some((p) => p.receiving) ? 'Tap a phone' : 'Looking for phones…'}
             </Text>
+            {code ? <Text style={{ fontSize: 30 }}>{code}</Text> : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <MaterialIcons name="bluetooth" size={14} color={C.muted} />
               <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.muted }}>No internet needed</Text>

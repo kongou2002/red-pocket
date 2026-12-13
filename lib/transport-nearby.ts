@@ -1,6 +1,7 @@
 // REAL radio: Google Nearby Connections (Bluetooth / BLE / Wi-Fi, P2P_CLUSTER) via the local rp-nearby module.
 // Works on Android phones with Google Play services (and between emulators over their virtual Bluetooth).
 import { Linking, PermissionsAndroid, Platform, type Permission } from 'react-native'
+import { resolveNeighbours } from '@/shared/peers'
 import { RpNearby } from '@/modules/rp-nearby/src'
 import type { Frame, Neighbour, Transport } from './transport'
 
@@ -55,6 +56,10 @@ export class NearbyTransport implements Transport {
   private frameCb: (f: Frame) => void = () => {}
   private nbCb: (p: Neighbour[]) => void = () => {}
   private statusCb: (s: string) => void = () => {}
+  private warnCb: (s: string) => void = () => {}
+  onWarn(cb: (s: string) => void) {
+    this.warnCb = cb
+  }
   private stopped = false
   private me: { id: string; name: string } | null = null
   private toEndpoint = new Map<string, string>() // app id -> endpoint id
@@ -82,19 +87,20 @@ export class NearbyTransport implements Transport {
         if (this.stopped) return
         this.toEndpoint.clear()
         this.toApp.clear()
-        for (const p of e.peers ?? []) {
-          const [name, appId] = String(p.name).split('|')
-          const nb = { id: appId || p.id, name: name || 'Phone' }
-          this.toEndpoint.set(nb.id, p.id)
-          this.toApp.set(p.id, nb)
+        const { neighbours, dropped } = resolveNeighbours((e.peers ?? []).map((p: any) => ({ id: String(p.id), name: String(p.name) })))
+        for (const nb of neighbours) {
+          this.toEndpoint.set(nb.id, nb.endpoint)
+          this.toApp.set(nb.endpoint, { id: nb.id, name: nb.name })
         }
+        if (dropped.length) this.warnCb(`Ignored ${dropped.length * 2} phones claiming the same radio id (possible impersonation)`)
         this.nbCb([...this.toApp.values()])
       }),
       n.addListener('onPayload', (e) => {
         if (this.stopped) return
         try {
           const nb = this.toApp.get(e.from)
-          this.frameCb({ from: nb?.id ?? e.from, fromName: nb?.name ?? String(e.fromName).split('|')[0], body: JSON.parse(e.text) })
+          if (!nb) return // unknown or dropped (impersonating) endpoint
+          this.frameCb({ from: nb.id, fromName: nb.name, body: JSON.parse(e.text) })
         } catch {}
       }),
     )

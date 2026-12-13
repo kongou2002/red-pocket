@@ -111,3 +111,36 @@ test('#3 a valid proof wins over what the radio message claims', () => {
 test('#3 a settlement proof can never pass as a price passport', () => {
   assert.equal(verifyPassport(att('SIG_A'), apiPub).ok, false)
 })
+
+// ---- #5 recipient spoofing over Nearby
+import { fingerprint, newRadioId, resolveNeighbours } from '../shared/peers'
+
+test('#5 two endpoints claiming the same radio id are both dropped', () => {
+  const r = resolveNeighbours([
+    { id: 'E1', name: 'Bao|abc123' },
+    { id: 'E2', name: 'Bao|abc123' }, // impostor copying Bao's radio id
+    { id: 'E3', name: 'Chi|def456' },
+  ])
+  assert.deepEqual(r.dropped, ['abc123'])
+  assert.deepEqual(r.neighbours.map((n) => [n.id, n.name, n.endpoint]), [['def456', 'Chi', 'E3']])
+})
+
+test('#5 names cannot smuggle a radio id: the id is after the LAST bar', () => {
+  const r = resolveNeighbours([{ id: 'E1', name: 'Bao|abc123|evil' }])
+  assert.equal(r.neighbours[0].id, 'evil')
+  assert.equal(r.neighbours[0].name, 'Bao|abc123')
+})
+
+test('#5 the 3-emoji code is stable per wallet and differs between wallets', () => {
+  const a = Keypair.generate().publicKey.toBase58()
+  const b = Keypair.generate().publicKey.toBase58()
+  assert.equal(fingerprint(a), fingerprint(a))
+  assert.notEqual(fingerprint(a), fingerprint(b))
+  assert.equal([...new Intl.Segmenter().segment(fingerprint(a))].length, 3)
+})
+
+test('#6 radio ids are fresh random values', () => {
+  const rnd = (n: number) => Uint8Array.from({ length: n }, () => Math.floor(Math.random() * 256))
+  assert.notEqual(newRadioId(rnd), newRadioId(rnd))
+  assert.match(newRadioId(rnd), /^[0-9a-f]{12}$/)
+})
