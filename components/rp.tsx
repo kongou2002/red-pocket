@@ -1,8 +1,8 @@
 // Red Pocket UI kit: dark and bold, one primary action per screen, little text. Inter 400-800, radii 18/22/999.
 import { Icon, type IconName } from './icons'
 import { router } from 'expo-router'
-import React, { PropsWithChildren, useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native'
+import React, { PropsWithChildren, createContext, useContext, useEffect, useState } from 'react'
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Circle, Path, Rect } from 'react-native-svg'
 import { radioIssueOf } from '@/lib/transport-nearby'
@@ -178,10 +178,27 @@ export function Pill({ text, color, icon }: { text: string; color: string; icon?
   )
 }
 
+/** Buttons inside a Card sit one step lighter, so a filled-dark secondary button never melts into the card. */
+const InCard = createContext(false)
+
+/** Height of the on-screen keyboard (0 when hidden). Edge-to-edge Android does not resize the window for it. */
+export function useKeyboardHeight() {
+  const [h, setH] = useState(0)
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (e) => setH(e.endCoordinates.height))
+    const hide = Keyboard.addListener('keyboardDidHide', () => setH(0))
+    return () => {
+      show.remove()
+      hide.remove()
+    }
+  }, [])
+  return h
+}
+
 export function Card({ children, style, tone }: PropsWithChildren<{ style?: ViewStyle; tone?: 'gold' | 'red' }>) {
   return (
     <View style={[s.card, tone === 'gold' && { borderWidth: 1, borderColor: C.gold }, tone === 'red' && { backgroundColor: C.redDeep }, style]}>
-      {children}
+      <InCard.Provider value>{children}</InCard.Provider>
     </View>
   )
 }
@@ -209,7 +226,7 @@ export function Btn({
   busy,
   disabled,
   big,
-  onCard,
+  onCard: onCardProp,
   tint,
   style,
 }: {
@@ -225,6 +242,8 @@ export function Btn({
   tint?: string
   style?: ViewStyle
 }) {
+  const inCard = useContext(InCard)
+  const onCard = onCardProp ?? inCard
   const primary = kind === 'primary'
   const bg = primary ? C.red : onCard ? C.surface2 : C.surface
   const fg = primary ? C.white : (tint ?? (kind === 'gold' ? C.gold : C.text))
