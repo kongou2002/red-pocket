@@ -1,6 +1,6 @@
 # Add inside the existing api.channguyen.io.vn site block. Caddy terminates TLS; the API listens on loopback.
 # handle_path strips /redpocket before proxying; the API also accepts the prefixed path (PATH_PREFIX), so
-# either `handle` or `handle_path` works.
+# either `handle` or `handle_path` works. Invite links are https://api.channguyen.io.vn/redpocket/p/<id> (landing page).
 # Rate limits key on the first X-Forwarded-For hop, which Caddy sets to the client address. If the Cloudflare
 # proxy (orange cloud) is on, add to the global options so Caddy reports the real client instead of a CF edge:
 #   servers { trusted_proxies static <Cloudflare IP ranges>  client_ip_headers CF-Connecting-IP }

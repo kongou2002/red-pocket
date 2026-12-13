@@ -1255,9 +1255,8 @@ async function onJoin(from: string, b: any) {
 }
 
 // ---------------------------------------------------------------- invite links (need internet)
-/** Public URL people open from a chat. The API serves the landing page at /p/<id>. */
-export const LINK_BASE = 'https://redpocket.channguyen.io.vn'
-export const pocketLink = (id: string) => `${LINK_BASE}/p/${id}`
+/** Public URL people open from a chat. The API serves the landing page at /p/<id> (EXPO_PUBLIC_LINK_BASE overrides). */
+export const pocketLink = (id: string) => `${(process.env.EXPO_PUBLIC_LINK_BASE || state.settings.proxyUrl).replace(/\/$/, '')}/p/${id}`
 
 async function pocketSign(id: string, msg: string) {
   const { kp } = await pocketSecret(id)
