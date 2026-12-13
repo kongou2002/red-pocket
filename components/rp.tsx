@@ -272,7 +272,7 @@ export function Attribution({ fetchedAt, via }: { fetchedAt?: number | null; via
 }
 
 /** Anonymous route for detail screens: one dot per phone (no names, privacy), then Solana. */
-export function HopPath({ hops, receipt, pending }: { hops: Pick<Hop, 'peer' | 'name' | 'online'>[]; receipt?: Receipt; pending?: boolean }) {
+export function HopPath({ hops, receipt, pending }: { hops: Pick<Hop, 'online'>[]; receipt?: Receipt; pending?: boolean }) {
   const confirmed = receipt?.status === 'confirmed'
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>

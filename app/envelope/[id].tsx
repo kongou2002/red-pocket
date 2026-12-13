@@ -120,7 +120,7 @@ function Closed({ r, verified, details, symbol }: { r: PacketRecord; verified: b
 /** Opened or sent, not settled yet: the amount and the hop dots toward Solana. */
 function OnItsWay({ r, usd, units, details, onDone, fetchedAt }: { r: PacketRecord; usd: number; units: string; details: React.ReactNode; onDone: () => void; fetchedAt?: number }) {
   const from = r.packet.meta.from?.name ?? 'Someone'
-  const to = r.packet.meta.to?.name ?? 'them'
+  const to = r.toName ?? 'them'
   const title = r.role === 'receiver' ? `${from} gave you` : r.role === 'giver' ? `You gave ${to}` : 'Carrying for someone nearby'
   const failed = r.receipt?.status === 'failed'
   const settled = r.receipt?.status === 'confirmed'

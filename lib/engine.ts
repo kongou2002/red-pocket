@@ -36,6 +36,8 @@ export type Signed = { body: string; sig: string; signer: string; minis?: Record
 import type { Hop, Packet } from '@/shared/gift'
 import { DEFAULT_API_URL as POLICY_DEFAULT_API_URL, sanitizeSettings } from '@/shared/settings-policy'
 import { DEV_BUILD } from './dev'
+import { PACKET_VERSION, hopToken, sanitizePacket } from '@/shared/gift'
+const rnd = (n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n))
 import { newRadioId } from '@/shared/peers'
 import { receiptTrust, verifyAttestation } from '@/shared/receipt'
 export type { Hop, Packet }
@@ -52,8 +54,8 @@ export type Receipt = {
   slot: number | null
   status: 'confirmed' | 'failed'
   err?: string
-  route: { peer: string; name: string; online: boolean }[]
-  submittedBy: { peer: string; name: string }
+  /** Anonymous hop tokens (how many phones carried it), never names or radio ids. */
+  route: { tok: string; online: boolean }[]
   at: number
   valueAtTap: { usd: number; rate: number; fetchedAt: number }
   valueAtSettlement?: { usd: number; rate: number; fetchedAt: number } | null
@@ -67,6 +69,12 @@ export type PacketRecord = {
   role: Role
   status: 'carrying' | 'submitting' | 'confirmed' | 'failed'
   receivedFrom?: string
+  /** This phone's own hop token for this packet (local only). */
+  myTok?: string
+  /** The giver's local note of who it was for (never sent). */
+  toName?: string
+  /** This phone submitted it and saw it on the chain (local only). */
+  settledHere?: boolean
   forwardedTo: string[]
   /** Only verified receipts (this phone checked the chain, or a valid API attestation) land here. */
   receipt?: Receipt
@@ -528,19 +536,19 @@ export function handOver(
   const packet = makePacket({
     signedTx,
     priceSnapshot: built.mini,
-    from: { name: displayName(), wallet: state.wallet ?? undefined },
-    to: { name: target.name, wallet: target.wallet },
+    from: { name: displayName() },
     symbol: built.token.symbol,
     cluster: built.cluster,
   })
-  packet.hopPath = [{ peer: state.me.id, name: displayName(), online: state.online, at: now() }]
+  const myTok = hopToken(rnd)
+  packet.hopPath = [{ tok: myTok, online: state.online, at: now() }]
   set((s) => ({
     nonces: s.nonces.map((n) => (n.account === built.nonce.account ? { ...n, state: 'used', giftId: packet.id } : n)),
     balances: {
       ...s.balances,
       [built.mint]: String(BigInt(s.balances[built.mint] ?? '0') - built.amountRaw),
     },
-    packets: { ...s.packets, [packet.id]: { packet, role: 'giver', status: 'carrying', forwardedTo: [], firstSeen: Date.now() } },
+    packets: { ...s.packets, [packet.id]: { packet, role: 'giver', status: 'carrying', forwardedTo: [], firstSeen: Date.now(), myTok, toName: target.name } },
   }))
   if (target.peerId) {
     transport?.send(target.peerId, { t: 'packet', packet })
@@ -583,16 +591,11 @@ function markForwarded(id: string, peer: string) {
 function onNewNeighbour(peerId: string) {
   // Store-and-forward: anything still in flight goes to a newly met neighbour.
   for (const r of Object.values(state.packets)) {
-    if (r.status === 'carrying' && r.packet.ttl > 0 && !r.packet.hopPath.some((h) => h.peer === peerId) && !r.forwardedTo.includes(peerId)) {
+    if (r.status === 'carrying' && r.packet.ttl > 0 && r.receivedFrom !== peerId && !r.forwardedTo.includes(peerId)) {
       forward(r.packet.id, [peerId])
     }
-    if (r.receipt && !receiptDelivered.has(`${r.packet.id}:${peerId}`)) {
-      // A receipt that could not travel back earlier: hand it to the predecessor when it reappears.
-      const route = r.receipt.route.map((h) => h.peer)
-      const i = route.findIndex(isMyId)
-      if (i > 0 && route[i - 1] === peerId) sendReceipt(r.receipt, peerId)
-      receiptToReceiver(r.packet, r.receipt, peerId)
-    }
+    if (r.receipt && r.receipt.status === 'confirmed' && Date.now() - r.firstSeen < 86_400_000) floodReceipt(r.receipt, peerId)
+
   }
 }
 
@@ -600,7 +603,7 @@ function forward(id: string, to?: string[]) {
   const r = state.packets[id]
   if (!r || r.packet.ttl <= 0) return
   const targets = (to ?? state.peers.map((p) => p.id)).filter(
-    (p) => !r.packet.hopPath.some((h) => h.peer === p) && p !== r.receivedFrom,
+    (p) => p !== r.receivedFrom && !r.forwardedTo.includes(p),
   )
   for (const p of targets) {
     transport?.send(p, { t: 'packet', packet: r.packet })
@@ -617,7 +620,6 @@ async function handleFrame(f: { from: string; fromName?: string; body: any }) {
         p.id === f.from ? { ...p, name: String(b.name ?? p.name).slice(0, 24), receiving: !!b.receiving, online: !!b.online, seen: Date.now() } : p,
       ),
     }))
-    for (const r of Object.values(state.packets)) if (r.receipt) receiptToReceiver(r.packet, r.receipt, f.from)
     return
   }
   if (b.t === 'offer') return onOffer(f.from, f.fromName ?? 'Someone', b)
@@ -627,7 +629,12 @@ async function handleFrame(f: { from: string; fromName?: string; body: any }) {
 }
 
 /** Verify, store, adopt fresher prices, then submit (online) or forward (offline). */
-export function acceptPacket(incoming: Packet, from: { id: string; name: string }) {
+export function acceptPacket(raw: Packet, from: { id: string; name: string }) {
+  if (raw?.v !== PACKET_VERSION) {
+    log('Dropped an envelope from an older app version')
+    return { ok: false as const, error: 'unsupported packet version (update the app)' }
+  }
+  const incoming = sanitizePacket(raw) // keep only fields a relay may see and forward
   const v = verifyPacket(incoming)
   if (!v.ok) {
     log(`Dropped an invalid packet: ${v.errors[0]}`)
@@ -640,7 +647,7 @@ export function acceptPacket(incoming: Packet, from: { id: string; name: string 
   if (carried && (!state.passport || carried.fetchedAt > state.passport.fetchedAt) && !state.online) {
     // Only the mini (one token) is carried; keep it as a partial passport for display.
     const signed = (v.latest ? packet.latestQuote : packet.priceSnapshot) as Signed
-    set({ passport: mergeMini(signed, carried, from.name) })
+    set({ passport: mergeMini(signed, carried, 'a nearby phone') })
   }
   const existing = state.packets[packet.id]
   if (existing) {
@@ -648,7 +655,8 @@ export function acceptPacket(incoming: Packet, from: { id: string; name: string 
     return { ok: true as const, id: packet.id, duplicate: true }
   }
   const isMine = !!state.wallet && paysOwner(v.gift!.transfer, state.wallet)
-  packet.hopPath = [...packet.hopPath, { peer: state.me.id, name: displayName(), online: state.online, at: now() }]
+  const myTok = hopToken(rnd)
+  packet.hopPath = [...packet.hopPath, { tok: myTok, online: state.online, at: now() }]
   if (state.online && state.passport) {
     const mini = state.passport.signed.minis?.[packet.meta.symbol ?? '']
     const lv = mini ? verifyPassport(mini) : null
@@ -658,7 +666,7 @@ export function acceptPacket(incoming: Packet, from: { id: string; name: string 
   set((s) => ({
     packets: {
       ...s.packets,
-      [packet.id]: { packet, role: isMine ? 'receiver' : 'relay', status: 'carrying', receivedFrom: from.id, forwardedTo: [], firstSeen: Date.now() },
+      [packet.id]: { packet, role: isMine ? 'receiver' : 'relay', status: 'carrying', receivedFrom: from.id, forwardedTo: [], firstSeen: Date.now(), myTok },
     },
   }))
   log(isMine ? `A red envelope for you from ${packet.meta.from?.name ?? 'someone'}!` : `Carrying an envelope ${packet.id.slice(0, 6)}… for someone nearby`)
@@ -734,8 +742,7 @@ async function submit(id: string) {
       slot,
       status,
       err: status === 'confirmed' ? undefined : err,
-      route: state.packets[id].packet.hopPath.map((h) => ({ peer: h.peer, name: h.name, online: h.online })),
-      submittedBy: { peer: state.me.id, name: displayName() },
+      route: state.packets[id].packet.hopPath.map((h) => ({ tok: h.tok, online: h.online })),
       at: now(),
       valueAtTap: tapValue(r.packet),
       valueAtSettlement: settleValue
@@ -745,6 +752,7 @@ async function submit(id: string) {
       attestation: slot != null ? await fetchAttestation(cluster, signature) : null,
     }
     log(status === 'confirmed' ? `Settled ${id.slice(0, 6)}… on ${clusterLabel(cluster)} (slot ${slot})` : `Submit failed: ${receipt.err}`)
+    patchRecord(id, { settledHere: true })
     acceptReceipt(receipt, SELF)
   } finally {
     submitting.delete(id)
@@ -804,28 +812,23 @@ function acceptReceipt(incoming: Receipt, from: string) {
     patchRecord(receipt.id, { receipt, hint: undefined, status: receipt.status === 'confirmed' ? 'confirmed' : 'failed' })
     if (r.role === 'giver') {
       refreshNonces().catch(() => {})
-      log(receipt.status === 'confirmed' ? `Receipt: your gift to ${r.packet.meta.to?.name} landed (settled by a nearby phone)` : `Receipt: gift failed (${receipt.err})`)
+      log(receipt.status === 'confirmed' ? `Receipt: your gift to ${r.toName ?? 'them'} landed (settled by a nearby phone)` : `Receipt: gift failed (${receipt.err})`)
     } else if (from !== SELF) {
       log(`Receipt for ${receipt.id.slice(0, 6)}… passing back`)
     }
   }
-  const route = receipt.route.map((h) => h.peer)
-  const i = route.findIndex(isMyId)
-  if (i > 0) {
-    const prev = route[i - 1]
-    if (state.peers.some((p) => p.id === prev)) sendReceipt(receipt, prev)
-    else log('Holding a receipt until the previous phone is back in range')
-  }
-  if (r) receiptToReceiver(r.packet, receipt)
+  floodReceipt(receipt)
   if (state.online && r?.role === 'giver') refreshBalances().catch(() => {})
 }
 
-/** The receiver may not be on the route (the giver can hand a copy straight to an online phone): tell it too. */
-function receiptToReceiver(packet: Packet, receipt: Receipt, only?: string) {
-  if (receipt.status !== 'confirmed' || !packet.meta.to?.wallet || packet.meta.to.wallet === state.wallet) return
+/**
+ * Verified receipts spread to every neighbour once (they carry an API proof, so nobody has to trust the sender).
+ * Phones that hold the packet keep it; the others ignore it. No route of names or ids is needed.
+ */
+function floodReceipt(receipt: Receipt, only?: string) {
   for (const p of state.peers) {
     if (only && p.id !== only) continue
-    if (p.wallet === packet.meta.to.wallet && !receiptDelivered.has(`${receipt.id}:${p.id}`)) sendReceipt(receipt, p.id)
+    if (!receiptDelivered.has(`${receipt.id}:${p.id}`)) sendReceipt(receipt, p.id)
   }
 }
 

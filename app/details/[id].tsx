@@ -85,7 +85,7 @@ function Opened({ r, v, wallet }: { r: any; v: ReturnType<typeof verifyPacket>; 
       <Card>
         <H>Verified on this phone, offline</H>
         <Check pass={!v.gift?.errors?.length} label="Signed by the giver's wallet" detail={short(v.gift?.payer, 6)} />
-        <Check pass={mine || r.role !== 'receiver'} label={r.role === 'receiver' ? 'Pays your wallet' : `Pays ${r.packet.meta.to?.name ?? 'the receiver'}`} detail={short(r.packet.meta.to?.wallet, 6)} />
+        <Check pass={mine || r.role !== 'receiver'} label={r.role === 'receiver' ? 'Pays your wallet' : `Pays ${r.toName ?? 'the receiver'}`} detail={short(v.gift?.transfer?.destination, 6)} />
         <Check pass={!!snap} label="CoinGecko snapshot signed by the Red Pocket API" detail={snap ? `fetched ${new Date(snap.fetchedAt * 1000).toLocaleTimeString()}` : undefined} />
         <Check pass={v.ok} label="Snapshot hash matches the memo inside the signed transaction" detail={memo ? `snap=${memo.snap.slice(0, 12)}… usd=${memo.usd.toFixed(2)} rate=${memo.rateStr}` : undefined} />
         <Check pass={!!v.gift?.nonceAccount} label="Single-use: durable nonce advances when it lands" detail={short(v.gift?.nonceAccount, 6)} />
@@ -115,7 +115,7 @@ function Receipt({ r }: { r: any }) {
   const delta = rc.valueAtSettlement ? rc.valueAtSettlement.usd - rc.valueAtTap.usd : null
   return (
     <View style={{ gap: 6 }}>
-      <Check pass={rc.status === 'confirmed'} label={rc.status === 'confirmed' ? `Confirmed on ${CLUSTERS[(r.packet.cluster ?? 'devnet') as keyof typeof CLUSTERS].label}, slot ${rc.slot}` : `Failed: ${rc.err}`} detail={[getState().me.id, ...getState().pastIds].includes(rc.submittedBy.peer) ? 'Submitted by this phone' : 'Submitted by a nearby phone'} />
+      <Check pass={rc.status === 'confirmed'} label={rc.status === 'confirmed' ? `Confirmed on ${CLUSTERS[(r.packet.cluster ?? 'devnet') as keyof typeof CLUSTERS].label}, slot ${rc.slot}` : `Failed: ${rc.err}`} detail={r.settledHere ? 'Submitted by this phone' : 'Submitted by a nearby phone'} />
       <T small>Value at tap: {fmtUsd(rc.valueAtTap.usd)} at ${rc.valueAtTap.rate} (CoinGecko, {new Date(rc.valueAtTap.fetchedAt * 1000).toLocaleTimeString()})</T>
       {rc.valueAtSettlement ? (
         <T small>

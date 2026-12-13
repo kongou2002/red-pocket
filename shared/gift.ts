@@ -43,12 +43,17 @@ export type GiftInfo = {
   memoText: string | null
 }
 
-export type Hop = { peer: string; name: string; online: boolean; at: number }
-export type PartyRef = { name?: string; wallet?: string }
+/**
+ * One hop: a random token chosen by the phone that carried it (per packet, per hop), never a name or a radio id.
+ * Each phone remembers only its own tokens, so relays learn how many phones carried a packet, not which ones.
+ */
+export type Hop = { tok: string; online: boolean; at: number }
+/** Only the giver's display name travels (the receiver should see who gave). Wallets are in the signed tx. */
+export type PartyRef = { name?: string }
 
 /** Relay packet: the money and the price that priced it, travelling together. */
 export type Packet = {
-  v: 1
+  v: 2
   id: string
   /** Which chain the signed transaction is for; relays settle it there. Missing means devnet (v1 packets). */
   cluster?: Cluster
@@ -58,7 +63,30 @@ export type Packet = {
   ttl: number
   createdAt: number
   latestQuote?: Signed
-  meta: { from?: PartyRef; to?: PartyRef; symbol?: string }
+  meta: { from?: PartyRef; symbol?: string }
+}
+
+export const PACKET_VERSION = 2
+
+/** Random hop token (16 hex chars). */
+export function hopToken(rand: (n: number) => Uint8Array): string {
+  return Array.from(rand(8), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Strip anything a relay should not learn or forward: names in hops, wallets in meta, unknown fields. */
+export function sanitizePacket(p: Packet): Packet {
+  return {
+    v: 2,
+    id: p.id,
+    cluster: p.cluster,
+    signedTx: p.signedTx,
+    priceSnapshot: p.priceSnapshot,
+    latestQuote: p.latestQuote,
+    hopPath: (p.hopPath ?? []).slice(0, 16).map((h) => ({ tok: String(h.tok ?? '').slice(0, 16), online: !!h.online, at: Number(h.at) || 0 })),
+    ttl: p.ttl,
+    createdAt: p.createdAt,
+    meta: { from: p.meta?.from?.name ? { name: String(p.meta.from.name).slice(0, 24) } : undefined, symbol: p.meta?.symbol },
+  }
 }
 
 /** First 16 bytes (hex) of sha256 over the signed snapshot body: the on-chain price commitment. */
@@ -182,10 +210,10 @@ export function paysOwner(transfer: Transfer | null | undefined, owner: string):
 }
 
 /** Wrap a signed gift and the snapshot that priced it into a relay packet. */
-export function makePacket(p: { signedTx: string; priceSnapshot: Signed; from?: PartyRef; to?: PartyRef; symbol?: string; cluster?: Cluster }): Packet {
+export function makePacket(p: { signedTx: string; priceSnapshot: Signed; from?: PartyRef; to?: unknown; symbol?: string; cluster?: Cluster }): Packet {
   const info = inspectGiftTx(p.signedTx)
   return {
-    v: 1,
+    v: 2,
     id: info.signature,
     cluster: p.cluster ?? 'devnet',
     signedTx: p.signedTx,
@@ -193,7 +221,7 @@ export function makePacket(p: { signedTx: string; priceSnapshot: Signed; from?: 
     hopPath: [],
     ttl: DEFAULT_TTL,
     createdAt: Math.floor(Date.now() / 1000),
-    meta: { from: p.from, to: p.to, symbol: p.symbol },
+    meta: { from: p.from?.name ? { name: p.from.name } : undefined, symbol: p.symbol },
   }
 }
 

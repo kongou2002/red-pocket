@@ -144,3 +144,32 @@ test('#6 radio ids are fresh random values', () => {
   assert.notEqual(newRadioId(rnd), newRadioId(rnd))
   assert.match(newRadioId(rnd), /^[0-9a-f]{12}$/)
 })
+
+// ---- #7 hops carry random tokens only; no names, radio ids or wallets travel with a packet
+import { hopToken, sanitizePacket, type Packet } from '../shared/gift'
+
+test('#7 a forwarded packet keeps only anonymous hop tokens and the giver name', () => {
+  const dirty = {
+    v: 2,
+    id: 'x',
+    cluster: 'devnet',
+    signedTx: 'tx',
+    priceSnapshot: { body: '{}', sig: '', signer: '' },
+    hopPath: [{ tok: 'aa', online: false, at: 1, peer: 'radio-id', name: 'Lan' }],
+    ttl: 3,
+    createdAt: 1,
+    meta: { from: { name: 'Lan', wallet: 'W1' }, to: { name: 'Bao', wallet: 'W2' }, symbol: 'USDC' },
+    extra: 'smuggled',
+  } as unknown as Packet
+  const clean = sanitizePacket(dirty)
+  const json = JSON.stringify(clean)
+  for (const leak of ['radio-id', 'Bao', 'W1', 'W2', 'smuggled', '"peer"', '"to"']) assert.ok(!json.includes(leak), leak)
+  assert.deepEqual(clean.hopPath, [{ tok: 'aa', online: false, at: 1 }])
+  assert.deepEqual(clean.meta, { from: { name: 'Lan' }, symbol: 'USDC' })
+})
+
+test('#7 hop tokens are random per hop', () => {
+  const rnd = (n: number) => Uint8Array.from({ length: n }, () => Math.floor(Math.random() * 256))
+  assert.match(hopToken(rnd), /^[0-9a-f]{16}$/)
+  assert.notEqual(hopToken(rnd), hopToken(rnd))
+})

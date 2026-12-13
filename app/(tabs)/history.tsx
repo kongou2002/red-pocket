@@ -31,7 +31,7 @@ function usdOf(r: PacketRecord) {
 
 function Row({ r }: { r: PacketRecord }) {
   const role = ROLE[r.role]
-  const other = r.role === 'giver' ? `to ${r.packet.meta.to?.name ?? '?'}` : r.role === 'receiver' ? `from ${r.packet.meta.from?.name ?? '?'}` : 'for someone nearby'
+  const other = r.role === 'giver' ? `to ${r.toName ?? 'someone'}` : r.role === 'receiver' ? `from ${r.packet.meta.from?.name ?? '?'}` : 'for someone nearby'
   const color = r.status === 'confirmed' ? C.green : r.status === 'failed' ? C.red : C.amber
   const status = r.status === 'confirmed' ? 'settled' : r.status === 'failed' ? 'failed' : r.status === 'submitting' ? 'settling…' : 'waiting for internet'
   return (

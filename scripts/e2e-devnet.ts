@@ -143,7 +143,7 @@ async function main() {
       symbol,
       cluster: 'devnet',
     })
-    packet.hopPath.push({ peer: 'lan', name: 'Lan', online: false, at: now }, { peer: 'bao', name: 'Bao', online: false, at: now })
+    packet.hopPath.push({ tok: 'lan-tok', online: false, at: now }, { tok: 'bao-tok', online: false, at: now })
     step(`signed offline ${symbol}`, { id: packet.id, memo, packetBytes: JSON.stringify(packet).length })
     return packet
   }
@@ -167,7 +167,7 @@ async function main() {
   await new Promise((r) => setTimeout(r, 61_000))
   const fresh = await j('/api/passport')
   for (const p of [solPacket, usdcPacket]) {
-    const relayed = { ...p, ttl: p.ttl - 1, hopPath: [...p.hopPath, { peer: 'chi', name: 'Chi', online: true, at: Math.floor(Date.now() / 1000) }], latestQuote: fresh.minis[p.meta.symbol] }
+    const relayed = { ...p, ttl: p.ttl - 1, hopPath: [...p.hopPath, { tok: 'chi-tok', online: true, at: Math.floor(Date.now() / 1000) }], latestQuote: fresh.minis[p.meta.symbol] }
     const v: any = verifyPacket(relayed)
     const sig = await connection.sendRawTransaction(Buffer.from(relayed.signedTx, 'base64'))
     const st = await waitConfirmed(sig)
@@ -177,8 +177,8 @@ async function main() {
       slot: st.slot,
       status: st.err ? 'failed' : 'confirmed',
       submittedBy: 'Chi',
-      route: relayed.hopPath.map((h: any) => h.name).join(' -> ') + ' -> Solana',
-      routeBack: [...relayed.hopPath].reverse().map((h: any) => h.name).join(' -> '),
+      route: relayed.hopPath.map((h: any) => h.tok).join(' -> ') + ' -> Solana',
+      routeBack: [...relayed.hopPath].reverse().map((h: any) => h.tok).join(' -> '),
       valueAtTap: { usd: v.gift.memo.usd, rate: v.gift.memo.rateStr, snapshotAt: v.snapshot.fetchedAt },
       valueAtSettlement: { usd: Number(atSettle.usd.toFixed(4)), rate: atSettle.entry.priceUsd, snapshotAt: v.latest.fetchedAt },
     })
