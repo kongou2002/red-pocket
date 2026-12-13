@@ -1,31 +1,87 @@
 # Red Pocket
 
-**A Lunar New Year red envelope that works with no internet: tap to give, and the gift and its CoinGecko price hop phone to phone until one phone gets online.**
+**Lunar New Year lucky money that works with no internet. Tap phones to give a red envelope, or start a lucky pocket that several people open with a shake. The gift and the CoinGecko price that valued it hop phone to phone until one phone gets online and settles it on Solana.**
 
-Seeker Mobile Apps track · native Android (Expo / React Native, TypeScript) · Go backend · Solana mainnet + devnet · CoinGecko API
+Seeker Mobile Apps track · native Android (Expo / React Native, TypeScript) · Go backend · Solana (devnet tested, mainnet-ready code) · CoinGecko API
+
+- **APK:** `artifacts/red-pocket.apk`, the signed release for arm64-v8a. It opens on **Devnet**, and Mainnet is a switch in Settings. sha256 `f92a70c40ade97ee44fc855f3fe9fea87030905f6f0bff88b7bffa4f76eaf366`. It is attached to the GitHub release. The build script refuses dev flags and checks the bundle's build mark (`rp-build:release`).
+- **Video (2:12):** `video/out/redpocket-final.mp4`. The beat sheet is in [docs/demo.md](docs/demo.md).
+- **Evidence:** [docs/evidence/v2-devnet-run-2026-12-14.md](docs/evidence/v2-devnet-run-2026-12-14.md) has the devnet signatures and the `verify-pocket` output. Older runs are in [docs/evidence/](docs/evidence/).
+- **Submission notes:** [docs/SUBMISSION.md](docs/SUBMISSION.md)
+
+## Try it (4 steps, no developer tools)
+
+1. **Install** `red-pocket.apk` on an Android phone. You also need a Solana wallet app that supports Mobile Wallet Adapter, such as Phantom or Solflare (or Seed Vault on a Seeker).
+2. **Open Red Pocket** and tap **Connect wallet**. Then go to Profile and tap **Get test money**. You get free devnet test SOL and test USDC, which have no real value.
+3. **Give.** Tap **Give**, pick an amount, then tap **Hold phones to give**. The other phone opens **Receive**, accepts when the emoji codes match, and **shakes to open**. Either phone can be offline: the first phone with internet settles the gift.
+4. **Lucky pocket.** Open the middle tab, tap **Start a pocket**, then choose an amount and the number of people. Friends nearby **shake to open** a random share, with no internet needed. When you're back online, **Share link** invites people who aren't nearby, and **End** returns the rest to you.
+
+| Home | Give | Offer, matching code | Shake to open | Settled, relayed |
+|---|---|---|---|---|
+| ![home](docs/screenshots/03-home.jpg) | ![give](docs/screenshots/08-give.jpg) | ![offer](docs/screenshots/12-offer-accept.jpg) | ![shake](docs/screenshots/15-shake-to-open.jpg) | ![settled](docs/screenshots/16-settled-received.jpg) |
+
+| Lucky pocket setup | Pocket nearby | Lucky draw | Host view | Invite link |
+|---|---|---|---|---|
+| ![lucky](docs/screenshots/21-lucky-setup.jpg) | ![nearby](docs/screenshots/23-pocket-nearby.jpg) | ![draw](docs/screenshots/31-link-draw.jpg) | ![host](docs/screenshots/26-host-live.jpg) | ![share](docs/screenshots/28-invite-share.jpg) |
+
+Every screen is in [docs/screenshots/](docs/screenshots/). The v1 UI is kept in `docs/screenshots/v1/`.
 
 > **Target.** The money moves at the moment of the tap, offline. Your wallet signs a durable-nonce transaction on
 > the spot. A phone-to-phone relay mesh carries the signed transaction **together with the CoinGecko price that
 > valued it**. The first phone with internet settles it on Solana. A receipt with the value at tap and the value at
 > settlement travels back along the same route.
 
-- **APK:** `artifacts/red-pocket.apk` (signed release, arm64-v8a; opens on **Mainnet**, switch to **Devnet** in Settings), sha256 `017eb563f3be4bc3523550b1a9f4b60373282ca9a5ac22bdc15a45016ffda223`. It is attached to the GitHub release.
-- **Demo script:** [docs/demo.md](docs/demo.md) · **Submission notes:** [docs/SUBMISSION.md](docs/SUBMISSION.md)
-- **Evidence:** [docs/evidence/](docs/evidence/) (devnet signatures, the three-emulator run, the e2e log)
+## Lucky pockets: offline group gifts with a fair draw
 
-| Give, while in airplane mode | Opened and verified offline | Receipt routed back | Giver, still offline |
-|---|---|---|---|
-| ![give](docs/screenshots/01-give-offline.png) | ![opened](docs/screenshots/03-opened-verified.png) | ![receipt](docs/screenshots/04-receipt-route-back.png) | ![mesh](docs/screenshots/05-giver-mesh-offline.png) |
+A host puts up to $100 into a pocket for 2–6 people, with a random ("lucky") or equal split. Friends nearby shake to
+take a share.
 
-| Wallet-paid kit, rent shown first | Settled through the API relay | Network switch | Mainnet: badge, no faucet |
-|---|---|---|---|
-| ![kit](docs/screenshots/07-wallet-paid-kit-rent.png) | ![relay](docs/screenshots/08-relay-settled-devnet.png) | ![switch](docs/screenshots/09-network-switch.png) | ![mainnet](docs/screenshots/10-mainnet-badge-no-faucet.png) |
+- **One wallet signature, online.** The host's phone creates a fresh *pocket key*, which lives only in the Android
+  Keystore (SecureStore). One setup transaction:
+  - funds the pocket with the tokens and fees;
+  - hands it one durable nonce per person;
+  - writes the memo `redpocket:pocket v1 n=3 split=lucky commit=<sha256(seed)>`.
+- **Offline shares, no wallet prompt.** When someone nearby shakes:
+  - their phone sends random entropy;
+  - the host's phone picks a share with `sha256(seed:entropy:k) mod remaining`;
+  - it signs an ordinary Red Pocket gift with the pocket key and a durable nonce;
+  - the payout floods to every nearby phone, so it still arrives if one link drops;
+  - the first phone online settles it, and the joiner sees "On Solana" only after a verified receipt.
+- **Commit, then reveal.** The setup memo commits to the seed before anyone joins. **End** (online):
+  - returns what was not handed out;
+  - closes what it can;
+  - reveals the seed in the memo `redpocket:pocket-end v1 seed=<hex>`.
+
+  Anyone can then re-check the draw from the chain. `npx tsx scripts/verify-pocket.ts <pocket>` prints
+  `PASS sha256(seed) matches the commit made before anyone joined` and `PASS every payout equals the replayed draw`.
+- **Chip in.** People nearby can add to the pot. The button says where the money goes ("Goes to Lan's pocket"), and
+  it is an ordinary signed gift to the pocket address. It goes back to the host when the pocket ends.
+- **Limits:**
+  - 6 people and $100 per pocket;
+  - the largest share must still fit the $50 offline cap;
+  - at most 5 envelopes are prepared per wallet transaction, so the setup transaction stays under 1232 bytes.
+
+## Invite links (needs internet)
+
+A host who is online can tap **Share link** to invite people who are not nearby. The link is
+`https://api.channguyen.io.vn/redpocket/p/<pocket>`. For people without the app, it opens a landing page with the
+host, the value and the slots left. With the app installed, "I have it · open in app" opens the same join-and-shake
+screen.
+
+- **The API never holds money or keys.** It only hands out slots. The host's phone checks the API every 5 s while
+  online, signs each waiting claim with the pocket key and reports the signature back. Joiners then check that
+  signature on chain.
+- **Signed host requests.** Registering a pocket and the host's status checks must be signed by the pocket key, with a
+  5-minute freshness window. Nobody else can mark a claim paid or reopen an ended pocket.
+- **Abuse limits.** One claim per wallet and one per device in each pocket. Hourly claim limits per device (5) and per
+  IP (30), and at most 20 new pockets per IP per hour. All of these are set by env (`POCKET_*`).
+- If the host goes offline, link claims wait in a queue and are paid when the host's phone is back online.
 
 ## Mainnet status (read this first)
 
-One build runs on both clusters. The app opens on **Mainnet** (real SOL and real USDC
-`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) and has a **Devnet** switch in Settings for judges (free test SOL
-and test USDC from an in-app faucet). A badge in the status strip always shows the cluster.
+One build runs on both clusters. The release APK opens on **Devnet** (free test SOL and test USDC from an in-app
+faucet) and has a **Mainnet** switch in Settings (real SOL and real USDC `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
+A badge in the status strip always shows the cluster. `EXPO_PUBLIC_DEFAULT_CLUSTER=mainnet-beta` builds one that opens on Mainnet.
 
 | | Mainnet | Devnet |
 |---|---|---|
@@ -92,6 +148,11 @@ A forged or swapped snapshot is dropped. This is shown in the tests and in the d
 | QR fallback (receive code and envelope QR, camera scan) | done | screens built; camera scan not filmed on emulator |
 | **Simulated radio**: a Go WebSocket hub on the host (`backend/cmd/meshsim`), reached via `adb reverse`, forwarding only between declared neighbours | done, **clearly labelled in the app** | emulators |
 | **Nearby Connections** native module (Kotlin Expo module, `P2P_CLUSTER`, auto-accept, runtime permissions) | done, selectable in Settings | **3 emulators over the emulator's virtual Bluetooth** (frames on `ENCRYPTED_BLUETOOTH`), no host hub, no `adb reverse`: a $5 test-USDC gift went Lan → Bao → Chi → devnet. **Not yet on physical phones.** |
+| **v2 UI** (dark, five-tab glass bar, Phosphor icons, meme coins shown in coin units, reduce-motion respected, haptics) | done | 3 emulators, every screen in `docs/screenshots/` |
+| **Give over Nearby**: offer with matching emoji code, accept, sign, relay, shake to open, "Relayed by N" | done | 3 emulators, Nearby over virtual Bluetooth, giver offline (devnet, filmed) |
+| **Lucky pocket**: pocket key in Keystore, one setup signature, offline shares signed by the pocket key, commit-reveal draw, payouts flooded through the mesh, End refunds and reveals | done | 3 emulators (devnet, filmed); `scripts/verify-pocket.ts` PASS on 3 pockets; unit tests (`test/pocket.test.ts`) |
+| **Invite links**: slot API with per-device and per-IP limits, landing page, host phone pays link claims | done | Go tests (`backend/internal/pocket`); emulators against a local API (devnet); **hosted API needs the new build** |
+| Chip in to a pocket | built | **not tested on emulators** |
 
 Two radio paths were tested:
 - **Simulated radio.** The Go hub on the host forwards frames only between declared neighbours, so a line topology
@@ -188,31 +249,35 @@ npm run apk                     # signed release APK -> artifacts/red-pocket.apk
 > If you use your own passport key, set `PASSPORT_PUBKEY` in `shared/tokens.ts` to its public key and rebuild the APK.
 > The prebuilt APK pins the hosted API's key.
 
-**Three-phone emulator demo (simulated radio).** Start three emulators with the Fake Wallet, then:
+**Three-phone emulator demo (how the video was made).** Build the test-automation APK
+(`RP_DEV_LINKS=1 npm run apk` writes `artifacts/red-pocket-devlinks.apk`; never publish it), start three emulators
+with the Fake Wallet and run the API (`npm run api`), then:
 
 ```bash
 npm run sim-phones -- emulator-5554 emulator-5556 emulator-5558   # installs, adb reverse, Devnet, names Lan / Bao / Chi
+# then on each phone: Settings > Radio > Nearby (or redpocket://config?transport=nearby), allow "nearby devices"
 ```
 
-1. On each phone tap **Connect wallet**, then **Authorize** in the Fake Wallet.
-2. Lan: **Get devnet test SOL + test USDC**, then **Prepare offline kit** (the card shows the rent first), approve.
-3. Bao: Receive tab, switch on **Ready to receive**.
-4. Take Lan offline. All Solana traffic goes through the API, so remove its reverse rule:
-   `adb -s emulator-5554 reverse --remove tcp:8790` (and airplane mode for the visual). Restart the API once if the
-   pill still says Online (kept-alive sockets survive the rule removal).
-5. Lan: Give tab, choose $10, Drop to **Bao**, approve. Bao relays to Chi. Chi is online and settles, and the receipt
-   comes back to Lan, who is still offline.
-6. Bao: open the envelope and shake (`adb -s emulator-5556 emu sensor set acceleration 25:25:9.8`, twice), or tap.
+1. On each phone tap **Connect wallet**, then **Authorize** in the Fake Wallet. Lan: Profile > **Get test money**.
+2. Lan, online: middle tab > **Start a pocket**, USDC, $10, 3 people. **Prepare offline envelopes** and **Hold phones
+   to share** each ask the wallet once.
+3. Take Lan and Bao offline: `adb -s <emu> shell svc wifi disable; adb -s <emu> shell svc data disable` and
+   `adb -s <emu> reverse --remove tcp:8790`. Restart the API once so kept-alive sockets drop. Bluetooth stays on.
+4. Lan: **Give**, BONK, $3, **Hold phones to give**, tap Bao on the radar. Bao: **Accept** (codes match). Lan signs.
+   Chi (online) settles it; Bao shakes to open (`adb -s emulator-5556 emu sensor set acceleration 25:5:9.8`, then
+   `0:9.8:0`, a few times). Nearby discovery on emulators can take 30–120 s.
+5. Bao and Chi: middle tab shows **Lan's lucky pocket** > Join > shake. Lan's phone pays each share offline.
+6. Lan back online (`svc wifi enable`, `adb reverse tcp:8790 tcp:8790`): host view > **End · refund rest**. Then
+   `npx tsx scripts/verify-pocket.ts <pocket>`.
 
-**Real radio (Nearby Connections) on emulators.** In Settings pick **Nearby** on each phone, or open
-`redpocket://config?transport=nearby`. Allow the "nearby devices" prompt. Recent emulator images link over a shared
-virtual Bluetooth. For the giver, airplane mode plus `adb shell svc bluetooth enable` keeps Bluetooth on with no
-internet. You can remove `adb reverse` entirely. Phones need a wallet, an offline kit and a CoinGecko passport, so
-set them up before going offline.
+**Simulated radio (dev builds only).** `transport=sim` with `npm run meshsim` forwards frames only between declared
+neighbours, to film a strict line topology. Release builds cannot select it.
 
 **API endpoints** (Go, `backend/cmd/redpocket-api`): `GET /api/health`, `GET /api/passport`, `GET /api/tokens`,
-`POST /api/rpc/{mainnet-beta|devnet}` (JSON-RPC relay, see Security model), `POST /api/devnet/fund {wallet}`
-(devnet only). Release builds point at
+`GET /api/coins`, `GET /api/receipt/{cluster}/{sig}`, `POST /api/rpc/{mainnet-beta|devnet}` (JSON-RPC relay, see
+Security model), `POST /api/devnet/fund {wallet}` (devnet only), invite links: `POST /api/pocket`,
+`GET /api/pocket/{id}`, `POST /api/pocket/{id}/claim`, `GET /api/pocket/{id}/claim/{wallet}`,
+`POST /api/pocket/{id}/host`, and the landing page `GET /p/{id}`. Release builds point at
 `https://api.channguyen.io.vn/redpocket`. Override with `EXPO_PUBLIC_API_URL` at build time, in Settings, or with
 `redpocket://config?proxy=http://localhost:8790`. Deployment templates are in `deploy/` (systemd unit, env file,
 Caddyfile snippet). `make -C backend build-linux` builds static linux/amd64 binaries.
@@ -248,6 +313,11 @@ wallet template (`npx solana-mobile create`). The template's demo screens were r
 
 ## Known limitations
 
+- Lucky pockets: at most 6 people and $100. A share can only be paid while the host's phone is near (offline) or
+  online (invite links). Tokens reserved for shares that had not settled when the pocket ended stay in the pocket
+  account so those payouts can still land; they are not returned automatically.
+- Invite links need the host's phone to come online to pay; claims wait in a queue until then.
+- Phones offline do not refresh balances; the Home balance is the last one seen online.
 - Nearby Connections was tested between emulators over their virtual Bluetooth, not yet on physical phones or a
   Seeker. `P2P_CLUSTER` connects everyone in range, so a strict line topology can only be shown with the simulated
   radio.
@@ -277,7 +347,7 @@ Nothing in these steps moves funds from a server. Spending happens only in a use
    `/etc/redpocket/redpocket.env`: `MAINNET_RPC_URL=<provider url>` (keeps the provider key on the server),
    `DEVNET_RPC_URL`, `PASSPORT_KEYPAIR`, and `VENUE_KEYPAIR` only if you want the devnet faucet. There is no mainnet
    keypair to create or fund. Check `GET /api/health`: `"clusters": ["devnet","mainnet-beta"]`.
-3. **App:** the release APK already opens on Mainnet against `https://api.channguyen.io.vn/redpocket`. A judge build
-   that opens on Devnet: `EXPO_PUBLIC_DEFAULT_CLUSTER=devnet npm run apk`.
+3. **App:** the release APK opens on Devnet against `https://api.channguyen.io.vn/redpocket`; switch to Mainnet in
+   Settings, or build one that opens on Mainnet with `EXPO_PUBLIC_DEFAULT_CLUSTER=mainnet-beta npm run apk`.
 4. **A user, in the app:** fund your own wallet with SOL (and USDC to give USDC). **Prepare offline kit** shows the
    rent before your wallet signs. Give offline. When done, **Close nonce accounts · reclaim rent**.

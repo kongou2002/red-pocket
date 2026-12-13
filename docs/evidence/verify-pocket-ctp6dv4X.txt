@@ -1,0 +1,9 @@
+pocket   ctp6dv4XQoLfEgxUTpjtGsEGh156QdYvd8agt3immek (devnet)
+setup    M4iepXxMsUoxtVjHHvzPWHJjW6mbGvzrdDVkqLiUfCUrN6QxPEu39apZxni7uFtEQ2VHPpfa2cUFXQLq7fjYcLK
+         n=3 split=lucky commit=b45c97acda0778f2bddfaed514928c04 total=10003060 raw units
+payout 1/3  2374346 raw ($2.37)  entropy=7419ed38  4DRvAJSZhrPSSw3CpB3w…
+payout 2/3  4938656 raw ($4.94)  entropy=0f88d390  52MYCnHQ1842UQjio2nv…
+end      3XMs8qunvCoyZFbcKvDtj4tGm8mKJihyjKx5Mja7bvr7Q2KTGkN3369E18ki2EztH36uKVXZ1RLKaHQHcv87e6mJ
+         seed=6cd65d30a7538dfd1e14a69925b60f8a
+PASS  sha256(seed) matches the commit made before anyone joined
+PASS  every payout equals the replayed draw (2374346, 4938656)

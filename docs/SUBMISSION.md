@@ -1,16 +1,23 @@
 # Red Pocket: submission notes
 
-**One line:** A Lunar New Year red envelope you can give with no internet. Your wallet signs a durable-nonce
-transaction at the tap. The gift travels phone to phone with the CoinGecko price that valued it, and the first phone
-online settles it on Solana.
+**One line:** Lunar New Year lucky money you can give with no internet. Tap phones to give a red envelope, or start a
+lucky pocket that friends open with a shake. Your wallet signs durable-nonce transactions. The gift travels phone to
+phone with the CoinGecko price that valued it, and the first phone online settles it on Solana.
+
+- **Video (2:12):** `video/out/redpocket-final.mp4` (beat sheet: [demo.md](demo.md)). A smaller copy for X is
+  `video/out/redpocket-x.mp4`.
+- **APK:** `artifacts/red-pocket.apk`, sha256 `f92a70c40ade97ee44fc855f3fe9fea87030905f6f0bff88b7bffa4f76eaf366`. It
+  opens on Devnet.
+- **Screens:** [screenshots/](screenshots/) has every screen. **Evidence:**
+  [evidence/v2-devnet-run-2026-12-14.md](evidence/v2-devnet-run-2026-12-14.md).
 
 **Target, stated plainly:** the money moves at the moment of the tap, offline. A phone-to-phone relay mesh carries
 durable-nonce transactions, and route-back receipts return to the giver.
 
 ## Mainnet vs devnet, exactly
 
-- **One build, both clusters.** The release APK opens on **Mainnet** (real SOL and USDC `EPjF…`). Settings has a
-  **Devnet** switch for judges, with an in-app faucet for test SOL and test USDC. A badge always shows the cluster.
+- **One build, both clusters.** The release APK opens on **Devnet** (in-app faucet for test SOL and test USDC).
+  Settings has a **Mainnet** switch (real SOL and USDC `EPjF…`). A badge always shows the cluster.
 - **Non-custodial on mainnet.** The giver's own wallet creates, pays for and later closes its durable nonce accounts
   (rent is shown before signing and refunded on close) and pays every fee. The Red Pocket API has **no mainnet key and
   holds no funds**: it signs CoinGecko price passports and relays already-signed Red Pocket transactions through a
@@ -23,6 +30,19 @@ durable-nonce transactions, and route-back receipts return to the giver.
   three envelopes, read live before setup, plus 0.000005 SOL per transaction, plus the gifts).
 
 ## What works, and how it was tested
+
+- **v2, filmed for the video** (Android emulators, Nearby over virtual Bluetooth, devnet, see
+  [evidence/v2-devnet-run-2026-12-14.md](evidence/v2-devnet-run-2026-12-14.md)):
+  - an offline $3 BONK gift: Lan offline, Bao accepts with a matching code, Chi online settles it
+    (`2acaSv2B…`), and Bao shakes to open
+  - a lucky pocket, $10 USDC for 3 people (`ctp6dv4X…`): one setup signature; shares signed offline by the pocket key
+    on the host's phone; Chi's share reached it through Bao when the direct link dropped; End refunded the rest and
+    revealed the seed; `scripts/verify-pocket.ts` passed both checks
+- **Invite links** (built after filming): a local API build plus emulators on devnet (`6oEzApMT…`). The host's phone
+  paid a claim sent straight to the API from a fresh address and a link join from Chi's app. `verify-pocket` passed
+  both checks. Go tests cover the per-device and per-IP limits, signed host requests and the landing page.
+  The hosted API needs this build deployed before public links work.
+- **Not tested:** chip-in on emulators, physical phones, any mainnet transaction.
 
 - **On Android emulators** (release APK, MWA Fake Wallet, devnet):
   - wallet connect
@@ -88,7 +108,9 @@ the value at settlement. "Data by CoinGecko API" is shown on every screen with d
 
 Release builds call the Red Pocket API at `https://api.channguyen.io.vn/redpocket` (Go, behind Caddy). Override it in
 Settings or with `redpocket://config?proxy=…`. Mainnet appears online once that API has `MAINNET_RPC_URL` set.
-APK: `artifacts/red-pocket.apk`, sha256 `017eb563f3be4bc3523550b1a9f4b60373282ca9a5ac22bdc15a45016ffda223`.
+APK: `artifacts/red-pocket.apk`, sha256 `f92a70c40ade97ee44fc855f3fe9fea87030905f6f0bff88b7bffa4f76eaf366`. It is built
+without `EXPO_PUBLIC_DEV_LINKS`. The build script refuses the flag, always re-bundles the JS and checks that the bundle
+carries `rp-build:release`.
 
 ## Stack
 

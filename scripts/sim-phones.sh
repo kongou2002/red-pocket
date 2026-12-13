@@ -14,7 +14,7 @@ serials=("$@")
 for i in 0 1 2; do
   s="${serials[$i]}"
   "$ADB" -s "$s" shell settings delete global http_proxy >/dev/null 2>&1 || true
-  "$ADB" -s "$s" install -r artifacts/red-pocket.apk >/dev/null
+  "$ADB" -s "$s" install -r artifacts/red-pocket-devlinks.apk >/dev/null
   "$ADB" -s "$s" reverse tcp:8791 tcp:8791 >/dev/null
   "$ADB" -s "$s" reverse tcp:8790 tcp:8790 >/dev/null
   "$ADB" -s "$s" shell am start -a android.intent.action.VIEW -d "'redpocket://config?name=${names[$i]}&transport=sim&cluster=devnet&proxy=http%3A%2F%2Flocalhost%3A8790'" app.redpocket.seeker >/dev/null
