@@ -36,6 +36,7 @@ export type Signed = { body: string; sig: string; signer: string; minis?: Record
 import type { Hop, Packet } from '@/shared/gift'
 import { DEFAULT_API_URL as POLICY_DEFAULT_API_URL, sanitizeSettings } from '@/shared/settings-policy'
 import { DEV_BUILD } from './dev'
+import { receiptTrust, verifyAttestation } from '@/shared/receipt'
 export type { Hop, Packet }
 
 /**
@@ -56,6 +57,8 @@ export type Receipt = {
   valueAtTap: { usd: number; rate: number; fetchedAt: number }
   valueAtSettlement?: { usd: number; rate: number; fetchedAt: number } | null
   latestQuote?: Signed | null
+  /** API-signed settlement proof (shared/receipt.ts). Without one, a receipt from another phone is only a hint. */
+  attestation?: Signed | null
 }
 export type Role = 'giver' | 'receiver' | 'relay'
 export type PacketRecord = {
@@ -64,7 +67,10 @@ export type PacketRecord = {
   status: 'carrying' | 'submitting' | 'confirmed' | 'failed'
   receivedFrom?: string
   forwardedTo: string[]
+  /** Only verified receipts (this phone checked the chain, or a valid API attestation) land here. */
   receipt?: Receipt
+  /** "A nearby phone says it settled": shown as pending, never trusted, never stops this phone from submitting. */
+  hint?: Receipt
   opened?: boolean
   firstSeen: number
 }
@@ -692,7 +698,10 @@ async function submit(id: string) {
       if (err && i > 3) break
       await new Promise((res) => setTimeout(res, 1500))
     }
-    if (status !== 'confirmed' && !err) err = 'not confirmed in time'
+    if (slot == null && !err) {
+      log(`Not confirmed yet, will retry ${id.slice(0, 6)}…`)
+      return // no chain record: stay in the queue (finally puts it back to 'carrying')
+    }
     const info = inspectGiftTx(r.packet.signedTx)
     const latest = mini ? verifyPassport(mini) : null
     const settleValue = latest?.ok ? giftValue(info, latest.passport) : null
@@ -710,6 +719,7 @@ async function submit(id: string) {
         ? { usd: Math.round(settleValue.usd * 100) / 100, rate: settleValue.entry.priceUsd, fetchedAt: settleValue.fetchedAt }
         : null,
       latestQuote: mini ?? null,
+      attestation: slot != null ? await fetchAttestation(cluster, signature) : null,
     }
     log(status === 'confirmed' ? `Settled ${id.slice(0, 6)}… on ${clusterLabel(cluster)} (slot ${slot})` : `Submit failed: ${receipt.err}`)
     acceptReceipt(receipt, state.me.id)
@@ -723,6 +733,21 @@ function patchRecord(id: string, patch: Partial<PacketRecord>) {
   set((s) => (s.packets[id] ? { packets: { ...s.packets, [id]: { ...s.packets[id], ...patch } } } : {}))
 }
 
+/** Ask the API to look the signature up and sign what it saw (a few tries: its RPC may lag ours). */
+async function fetchAttestation(cluster: Cluster, signature: string): Promise<Signed | null> {
+  for (let i = 0; i < 4; i++) {
+    try {
+      const res = await fetch(`${state.settings.proxyUrl}/api/receipt/${cluster}/${signature}`)
+      if (res.ok) {
+        const att = (await res.json()) as Signed
+        if (verifyAttestation(att, { signature, cluster }).ok) return att
+      }
+    } catch {}
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+  return null
+}
+
 const receiptDelivered = new Set<string>()
 function sendReceipt(receipt: Receipt, to: string) {
   transport?.send(to, { t: 'receipt', receipt })
@@ -730,11 +755,21 @@ function sendReceipt(receipt: Receipt, to: string) {
 }
 
 /** Receipts travel back along the remembered route: each hop hands it to the hop before it. */
-function acceptReceipt(receipt: Receipt, from: string) {
-  const r = state.packets[receipt.id]
-  if (r?.receipt && r.receipt.status === 'confirmed') return
-  if (r) {
-    patchRecord(receipt.id, { receipt, status: receipt.status === 'confirmed' ? 'confirmed' : 'failed' })
+function acceptReceipt(incoming: Receipt, from: string) {
+  const r = state.packets[incoming.id]
+  if (r?.receipt) return // already verified: nothing a radio message says can change it
+  if (!r) return
+  const cluster: Cluster = r.packet.cluster ?? 'devnet'
+  const trust = receiptTrust(incoming, { signature: r.packet.id, cluster }, from === state.me.id ? 'self' : 'radio')
+  if (trust.level === 'hint') {
+    if (incoming.status === 'confirmed' && !r.hint) log('A nearby phone says an envelope settled (not verified yet)')
+    patchRecord(incoming.id, { hint: incoming })
+    return // unverified: not stored as the receipt, not forwarded, the packet stays submittable
+  }
+  // Verified: the status and slot come from the proof (or this phone's own chain check), not the radio message.
+  const receipt: Receipt = { ...incoming, status: trust.status, slot: trust.slot, err: trust.err }
+  {
+    patchRecord(receipt.id, { receipt, hint: undefined, status: receipt.status === 'confirmed' ? 'confirmed' : 'failed' })
     if (r.role === 'giver') {
       refreshNonces().catch(() => {})
       log(receipt.status === 'confirmed' ? `Receipt: your gift to ${r.packet.meta.to?.name} landed (settled by a nearby phone)` : `Receipt: gift failed (${receipt.err})`)

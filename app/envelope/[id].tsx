@@ -125,7 +125,7 @@ function OnItsWay({ r, usd, units, details, onDone, fetchedAt }: { r: PacketReco
   const settled = r.receipt?.status === 'confirmed'
   // Real relay state: phones reached so far (the giver's own hop included); the receipt's route once it is back.
   const reached = (r.receipt?.route ?? r.packet.hopPath).length
-  const status = settled ? 'Done' : failed ? 'Failed' : r.status === 'submitting' ? 'Settling now' : 'Waiting for internet'
+  const status = settled ? 'Done' : failed ? 'Failed' : r.status === 'submitting' ? 'Settling now' : r.hint ? 'Reported · checking' : 'Waiting for internet'
   return (
     <Page>
       <Header right={details} />

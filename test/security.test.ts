@@ -71,3 +71,43 @@ test('#2 token transfers, foreign programs, other fee payers and mainnet are ref
   const assign = SystemProgram.assign({ accountPubkey: user, programId: Keypair.generate().publicKey })
   assert.equal(checkFundTx(fundTx([...legit, assign]), { wallet: w, cluster: 'devnet' }).ok, false)
 })
+
+// ---- #3 receipts count only with an API attestation (or this phone's own chain check)
+import { ed25519 } from '@noble/curves/ed25519'
+import bs58 from 'bs58'
+import { receiptTrust, verifyAttestation } from '../shared/receipt'
+import { verifyPassport } from '../shared/passport'
+
+const apiKey = ed25519.utils.randomPrivateKey()
+const apiPub = bs58.encode(ed25519.getPublicKey(apiKey))
+const signBody = (o: object) => {
+  const body = JSON.stringify(o)
+  return { body, sig: Buffer.from(ed25519.sign(new TextEncoder().encode(body), apiKey)).toString('base64'), signer: apiPub }
+}
+const att = (sig: string, status = 'confirmed', cluster = 'devnet') => signBody({ t: 'redpocket:receipt:v1', cluster, sig, slot: 77, status, at: 1 })
+const expect = { signature: 'SIG_A', cluster: 'devnet' as const }
+
+test('#3 a forged "confirmed" receipt without a proof is only a hint', () => {
+  const t = receiptTrust({ status: 'confirmed', slot: 1 }, expect, 'radio', apiPub)
+  assert.equal(t.level, 'hint')
+})
+
+test('#3 proofs for another tx, another network, another key or a tampered body are refused', () => {
+  assert.equal(receiptTrust({ status: 'confirmed', slot: 1, attestation: att('SIG_B') }, expect, 'radio', apiPub).level, 'hint')
+  assert.equal(receiptTrust({ status: 'confirmed', slot: 1, attestation: att('SIG_A', 'confirmed', 'mainnet-beta') }, expect, 'radio', apiPub).level, 'hint')
+  assert.equal(verifyAttestation(att('SIG_A'), expect).ok, false) // pinned production key, signed by another key
+  const tampered = { ...att('SIG_A'), body: att('SIG_A').body.replace('"slot":77', '"slot":78') }
+  assert.equal(verifyAttestation(tampered, expect, apiPub).ok, false)
+  const wrongDomain = signBody({ t: 'redpocket:passport', cluster: 'devnet', sig: 'SIG_A', slot: 1, status: 'confirmed', at: 1 })
+  assert.equal(verifyAttestation(wrongDomain, expect, apiPub).ok, false)
+})
+
+test('#3 a valid proof wins over what the radio message claims', () => {
+  const t = receiptTrust({ status: 'confirmed', slot: 999, attestation: att('SIG_A', 'failed') }, expect, 'radio', apiPub)
+  assert.deepEqual(t.level === 'verified' && [t.status, t.slot], ['failed', 77])
+  assert.equal(receiptTrust({ status: 'confirmed', slot: 5 }, expect, 'self').level, 'verified')
+})
+
+test('#3 a settlement proof can never pass as a price passport', () => {
+  assert.equal(verifyPassport(att('SIG_A'), apiPub).ok, false)
+})

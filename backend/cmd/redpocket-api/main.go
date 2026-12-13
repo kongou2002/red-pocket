@@ -46,6 +46,7 @@ import (
 	"redpocket/backend/internal/coins"
 	"redpocket/backend/internal/faucet"
 	"redpocket/backend/internal/passport"
+	"redpocket/backend/internal/receipt"
 	"redpocket/backend/internal/relay"
 	"redpocket/backend/internal/venue"
 )
@@ -136,6 +137,7 @@ func main() {
 	})
 	mux.HandleFunc("GET /api/health", s.json(s.health))
 	mux.HandleFunc("GET /api/passport", s.json(func(r *http.Request) (any, error) { return s.issuer.Get(r.Context()) }))
+	mux.HandleFunc("GET /api/receipt/{cluster}/{sig}", s.json(s.receipt))
 	mux.HandleFunc("GET /api/coins", s.json(func(r *http.Request) (any, error) { return coins.Fetch(r.Context(), s.issuer.CG, time.Now()) }))
 	mux.HandleFunc("GET /api/tokens", s.json(func(*http.Request) (any, error) { return map[string]any{"tokens": passport.GiftTokens}, nil }))
 	mux.HandleFunc("POST /api/rpc/{cluster}", s.rpcProxy)
@@ -432,4 +434,27 @@ func loadEnv() {
 			os.Setenv(k, v)
 		}
 	}
+}
+
+// receipt returns a settlement attestation signed with the passport key, after the API looked the signature up on
+// the chain itself. Relays attach it to receipts; phones only show "settled" for receipts that carry one.
+func (s *server) receipt(r *http.Request) (any, error) {
+	cluster := r.PathValue("cluster")
+	upstream, ok := s.rpcURLs[cluster]
+	if !ok {
+		return nil, httpError{http.StatusNotFound, fmt.Sprintf("cluster %q is not enabled on this API", cluster)}
+	}
+	sig, err := solana.SignatureFromBase58(r.PathValue("sig"))
+	if err != nil {
+		return nil, httpError{http.StatusBadRequest, "bad signature"}
+	}
+	st, err := receipt.Lookup(r.Context(), rpc.New(upstream), sig)
+	if err != nil {
+		return nil, httpError{http.StatusBadGateway, "rpc: " + err.Error()}
+	}
+	att, err := receipt.Attest(s.issuer.Key, cluster, sig.String(), st, time.Now())
+	if errors.Is(err, receipt.ErrNotFound) {
+		return nil, httpError{http.StatusNotFound, err.Error()}
+	}
+	return att, err
 }

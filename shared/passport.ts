@@ -59,7 +59,9 @@ export function verifyPassport(signed: Signed | null | undefined, pinned: string
     if (signed.signer !== pinned) return { ok: false, error: 'passport signed by an unknown key' }
     const ok = ed25519.verify(b64ToBytes(signed.sig), new TextEncoder().encode(signed.body), bs58.decode(pinned))
     if (!ok) return { ok: false, error: 'passport signature is invalid' }
-    return { ok: true, passport: JSON.parse(signed.body) as Passport }
+    const body = JSON.parse(signed.body)
+    if (typeof body?.t === 'string') return { ok: false, error: 'not a price passport' } // e.g. a settlement proof
+    return { ok: true, passport: body as Passport }
   } catch (e: any) {
     return { ok: false, error: `passport check failed: ${e?.message ?? e}` }
   }
