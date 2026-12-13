@@ -36,6 +36,7 @@ export type Signed = { body: string; sig: string; signer: string; minis?: Record
 import type { Hop, Packet } from '@/shared/gift'
 import { DEFAULT_API_URL as POLICY_DEFAULT_API_URL, sanitizeSettings } from '@/shared/settings-policy'
 import { DEV_BUILD } from './dev'
+import { newRadioId } from '@/shared/peers'
 import { receiptTrust, verifyAttestation } from '@/shared/receipt'
 export type { Hop, Packet }
 
@@ -97,6 +98,8 @@ export type State = {
   transportStatus: string
   wallet: string | null
   receiving: boolean
+  /** Radio ids this phone used before (rotated every radio start); local only, to recognise its own hops. */
+  pastIds: string[]
   passport: PassportState | null
   nonces: NonceSlot[]
   balances: Record<string, string> // mint on the current cluster ('native' for SOL) -> raw amount
@@ -117,8 +120,9 @@ const DEFAULTS: State = {
   onlineCheckedAt: 0,
   transportStatus: 'off',
   wallet: null,
-  receiving: true,
+  receiving: false,
   offers: [],
+  pastIds: [],
   passport: null,
   nonces: [],
   balances: {},
@@ -129,7 +133,7 @@ const DEFAULTS: State = {
   ready: false,
 }
 
-const PERSIST: (keyof State)[] = ['me', 'onboarded', 'settings', 'passport', 'nonces', 'balances', 'balancesAt', 'packets', 'log', 'receiving']
+const PERSIST: (keyof State)[] = ['me', 'onboarded', 'settings', 'passport', 'nonces', 'balances', 'balancesAt', 'packets', 'log', 'pastIds']
 const KEY = 'redpocket:v1'
 
 let state: State = DEFAULTS
@@ -187,7 +191,7 @@ export async function boot() {
   const packets = Object.fromEntries(
     Object.entries(state.packets).map(([id, r]) => [id, r.status === 'submitting' ? { ...r, status: 'carrying' as const } : r]),
   )
-  set({ ready: true, peers: [], packets })
+  set({ ready: true, peers: [], packets, receiving: false, offers: [] })
   const queued = Object.values(packets).filter((r) => r.status === 'carrying').length
   if (queued) log(`Restored ${queued} envelope${queued > 1 ? 's' : ''} from the queue`)
   // A stranger sees the welcome first; radios (and their permission prompts) start once onboarding is done.
@@ -195,6 +199,14 @@ export async function boot() {
   checkOnline()
   timers.push(setInterval(checkOnline, 5000))
   timers.push(setInterval(() => state.online && refreshOnline().catch(() => {}), 60_000))
+}
+
+const isMyId = (id: string) => id === state.me.id || state.pastIds.includes(id)
+
+/** A fresh radio id every time the radio starts, so a phone can't be tracked across sessions. */
+function rotateRadioId() {
+  const id = newRadioId((n) => globalThis.crypto.getRandomValues(new Uint8Array(n)))
+  set((s) => ({ me: { ...s.me, id }, pastIds: [s.me.id, ...s.pastIds].filter(Boolean).slice(0, 50) }))
 }
 
 export function restartTransport() {
@@ -223,6 +235,7 @@ export function restartTransport() {
   })
   ;(transport as any).onWarn?.((m: string) => log(m))
   transport.onFrame((f) => handleFrame(f).catch((e) => log(`frame error: ${e?.message ?? e}`)))
+  rotateRadioId()
   transport.start({ id: state.me.id, name: displayName() })
 }
 
@@ -259,7 +272,11 @@ export function setWallet(wallet: string | null) {
   sayHello()
   if (wallet && state.online) refreshOnline().catch(() => {})
 }
+let receivingTimer: ReturnType<typeof setTimeout> | null = null
+/** Visible to givers only while a receive screen is open, and never longer than 2 minutes at a time. */
 export function setReceiving(receiving: boolean) {
+  if (receivingTimer) clearTimeout(receivingTimer)
+  receivingTimer = receiving ? setTimeout(() => setReceiving(false), 120_000) : null
   set({ receiving })
   sayHello()
 }
@@ -550,7 +567,6 @@ function sayHello() {
   transport?.broadcast({
     t: 'hello',
     name: displayName(),
-    wallet: state.receiving ? state.wallet : undefined,
     receiving: state.receiving && !!state.wallet,
     online: state.online,
   })
@@ -573,7 +589,7 @@ function onNewNeighbour(peerId: string) {
     if (r.receipt && !receiptDelivered.has(`${r.packet.id}:${peerId}`)) {
       // A receipt that could not travel back earlier: hand it to the predecessor when it reappears.
       const route = r.receipt.route.map((h) => h.peer)
-      const i = route.indexOf(state.me.id)
+      const i = route.findIndex(isMyId)
       if (i > 0 && route[i - 1] === peerId) sendReceipt(r.receipt, peerId)
       receiptToReceiver(r.packet, r.receipt, peerId)
     }
@@ -598,7 +614,7 @@ async function handleFrame(f: { from: string; fromName?: string; body: any }) {
   if (b.t === 'hello') {
     set((s) => ({
       peers: s.peers.map((p) =>
-        p.id === f.from ? { ...p, name: b.name ?? p.name, wallet: b.wallet, receiving: !!b.receiving, online: !!b.online, seen: Date.now() } : p,
+        p.id === f.from ? { ...p, name: String(b.name ?? p.name).slice(0, 24), receiving: !!b.receiving, online: !!b.online, seen: Date.now() } : p,
       ),
     }))
     for (const r of Object.values(state.packets)) if (r.receipt) receiptToReceiver(r.packet, r.receipt, f.from)
@@ -729,7 +745,7 @@ async function submit(id: string) {
       attestation: slot != null ? await fetchAttestation(cluster, signature) : null,
     }
     log(status === 'confirmed' ? `Settled ${id.slice(0, 6)}… on ${clusterLabel(cluster)} (slot ${slot})` : `Submit failed: ${receipt.err}`)
-    acceptReceipt(receipt, state.me.id)
+    acceptReceipt(receipt, SELF)
   } finally {
     submitting.delete(id)
     if (state.packets[id]?.status === 'submitting') patchRecord(id, { status: 'carrying' })
@@ -762,6 +778,8 @@ async function fetchAttestation(cluster: Cluster, signature: string): Promise<Si
   return null
 }
 
+/** Marks receipts this phone produced itself. Never equal to any radio id (those are hex), so a peer can't fake it. */
+const SELF = '#self'
 const receiptDelivered = new Set<string>()
 function sendReceipt(receipt: Receipt, to: string) {
   transport?.send(to, { t: 'receipt', receipt })
@@ -774,7 +792,7 @@ function acceptReceipt(incoming: Receipt, from: string) {
   if (r?.receipt) return // already verified: nothing a radio message says can change it
   if (!r) return
   const cluster: Cluster = r.packet.cluster ?? 'devnet'
-  const trust = receiptTrust(incoming, { signature: r.packet.id, cluster }, from === state.me.id ? 'self' : 'radio')
+  const trust = receiptTrust(incoming, { signature: r.packet.id, cluster }, from === SELF ? 'self' : 'radio')
   if (trust.level === 'hint') {
     if (incoming.status === 'confirmed' && !r.hint) log('A nearby phone says an envelope settled (not verified yet)')
     patchRecord(incoming.id, { hint: incoming })
@@ -787,12 +805,12 @@ function acceptReceipt(incoming: Receipt, from: string) {
     if (r.role === 'giver') {
       refreshNonces().catch(() => {})
       log(receipt.status === 'confirmed' ? `Receipt: your gift to ${r.packet.meta.to?.name} landed (settled by a nearby phone)` : `Receipt: gift failed (${receipt.err})`)
-    } else if (from !== state.me.id) {
+    } else if (from !== SELF) {
       log(`Receipt for ${receipt.id.slice(0, 6)}… passing back`)
     }
   }
   const route = receipt.route.map((h) => h.peer)
-  const i = route.indexOf(state.me.id)
+  const i = route.findIndex(isMyId)
   if (i > 0) {
     const prev = route[i - 1]
     if (state.peers.some((p) => p.id === prev)) sendReceipt(receipt, prev)

@@ -1,5 +1,6 @@
 // Receive: you're visible to nearby givers; a QR code as the fallback. Incoming envelopes open by themselves.
-import React from 'react'
+import React, { useCallback } from 'react'
+import { useFocusEffect } from 'expo-router'
 import { Pressable, Text, View } from 'react-native'
 import QRCode from 'react-qr-code'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
@@ -9,6 +10,13 @@ import { ConnectWalletCard } from '@/components/wallet-connect'
 import { addressOf, displayName, setReceiving, useEngine } from '@/lib/engine'
 
 export default function ReceiveScreen() {
+  // Visible to nearby givers only while this screen is open (and at most 2 minutes, see setReceiving).
+  useFocusEffect(
+    useCallback(() => {
+      setReceiving(true)
+      return () => setReceiving(false)
+    }, []),
+  )
   const { account } = useMobileWallet()
   const receiving = useEngine((s) => s.receiving)
   useEngine((s) => s.me.name)

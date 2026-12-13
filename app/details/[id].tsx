@@ -115,7 +115,7 @@ function Receipt({ r }: { r: any }) {
   const delta = rc.valueAtSettlement ? rc.valueAtSettlement.usd - rc.valueAtTap.usd : null
   return (
     <View style={{ gap: 6 }}>
-      <Check pass={rc.status === 'confirmed'} label={rc.status === 'confirmed' ? `Confirmed on ${CLUSTERS[(r.packet.cluster ?? 'devnet') as keyof typeof CLUSTERS].label}, slot ${rc.slot}` : `Failed: ${rc.err}`} detail={rc.submittedBy.peer === getState().me.id ? 'Submitted by this phone' : 'Submitted by a nearby phone'} />
+      <Check pass={rc.status === 'confirmed'} label={rc.status === 'confirmed' ? `Confirmed on ${CLUSTERS[(r.packet.cluster ?? 'devnet') as keyof typeof CLUSTERS].label}, slot ${rc.slot}` : `Failed: ${rc.err}`} detail={[getState().me.id, ...getState().pastIds].includes(rc.submittedBy.peer) ? 'Submitted by this phone' : 'Submitted by a nearby phone'} />
       <T small>Value at tap: {fmtUsd(rc.valueAtTap.usd)} at ${rc.valueAtTap.rate} (CoinGecko, {new Date(rc.valueAtTap.fetchedAt * 1000).toLocaleTimeString()})</T>
       {rc.valueAtSettlement ? (
         <T small>
