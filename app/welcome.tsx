@@ -78,7 +78,7 @@ export default function Welcome() {
 
   if (step === 'name') {
     return (
-      <Page style={{ paddingBottom: 20 + kb }}>
+      <Page style={{ paddingBottom: 20 + (kb ? kb + 28 : 0) }}>
         <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
           <Title sub="Shown to phones nearby.">{'Your name'}</Title>
           <TextInput

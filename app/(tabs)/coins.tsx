@@ -157,7 +157,7 @@ export default function Coins() {
         })}
       </ScrollView>
 
-      <View style={{ position: 'absolute', left: 30, right: 30, bottom: kb ? kb + 12 : 24 + 60 + 14, height: 46, borderRadius: 999, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
+      <View style={{ position: 'absolute', left: 30, right: 30, bottom: kb ? kb + 40 : 24 + 60 + 14, height: 46, borderRadius: 999, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
         <BlurView intensity={40} tint="dark" experimentalBlurMethod="dimezisBlurView" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 8, backgroundColor: 'rgba(36,27,29,0.6)' }}>
           <Icon name="search" size={18} color={C.muted} />
           <TextInput value={q} onChangeText={setQ} placeholder="Search coins" placeholderTextColor={C.muted} style={{ flex: 1, fontFamily: F.m, fontSize: 14, color: C.text, paddingVertical: 0 }} autoCorrect={false} autoCapitalize="none" />
