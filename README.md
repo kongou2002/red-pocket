@@ -4,7 +4,7 @@
 
 Seeker Mobile Apps track · native Android (Expo / React Native, TypeScript) · Go backend · Solana (devnet tested, mainnet-ready code) · CoinGecko API
 
-- **APK:** `artifacts/red-pocket.apk`, the signed release for arm64-v8a. It opens on **Devnet**, and Mainnet is a switch in Settings. sha256 `f92a70c40ade97ee44fc855f3fe9fea87030905f6f0bff88b7bffa4f76eaf366`. It is attached to the GitHub release. The build script refuses dev flags and checks the bundle's build mark (`rp-build:release`).
+- **APK:** `artifacts/red-pocket.apk`, the signed release for arm64-v8a. It opens on **Devnet**, and Mainnet is a switch in Settings. sha256 `2ea180268247318204f402e0815cad9f77769c6b8c5221cd50aef9a976b40d11`. It is attached to the GitHub release. The build script refuses dev flags and checks the bundle's build mark (`rp-build:release`).
 - **Video (2:12):** `video/out/redpocket-final.mp4`. The beat sheet is in [docs/demo.md](docs/demo.md).
 - **Evidence:** [docs/evidence/v2-devnet-run-2026-12-14.md](docs/evidence/v2-devnet-run-2026-12-14.md) has the devnet signatures and the `verify-pocket` output. Older runs are in [docs/evidence/](docs/evidence/).
 - **Submission notes:** [docs/SUBMISSION.md](docs/SUBMISSION.md)

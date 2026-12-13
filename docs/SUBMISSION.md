@@ -6,7 +6,7 @@ phone with the CoinGecko price that valued it, and the first phone online settle
 
 - **Video (2:12):** `video/out/redpocket-final.mp4` (beat sheet: [demo.md](demo.md)). A smaller copy for X is
   `video/out/redpocket-x.mp4`.
-- **APK:** `artifacts/red-pocket.apk`, sha256 `f92a70c40ade97ee44fc855f3fe9fea87030905f6f0bff88b7bffa4f76eaf366`. It
+- **APK:** `artifacts/red-pocket.apk`, sha256 `2ea180268247318204f402e0815cad9f77769c6b8c5221cd50aef9a976b40d11`. It
   opens on Devnet.
 - **Screens:** [screenshots/](screenshots/) has every screen. **Evidence:**
   [evidence/v2-devnet-run-2026-12-14.md](evidence/v2-devnet-run-2026-12-14.md).
@@ -108,7 +108,7 @@ the value at settlement. "Data by CoinGecko API" is shown on every screen with d
 
 Release builds call the Red Pocket API at `https://api.channguyen.io.vn/redpocket` (Go, behind Caddy). Override it in
 Settings or with `redpocket://config?proxy=…`. Mainnet appears online once that API has `MAINNET_RPC_URL` set.
-APK: `artifacts/red-pocket.apk`, sha256 `f92a70c40ade97ee44fc855f3fe9fea87030905f6f0bff88b7bffa4f76eaf366`. It is built
+APK: `artifacts/red-pocket.apk`, sha256 `2ea180268247318204f402e0815cad9f77769c6b8c5221cd50aef9a976b40d11`. It is built
 without `EXPO_PUBLIC_DEV_LINKS`. The build script refuses the flag, always re-bundles the JS and checks that the bundle
 carries `rp-build:release`.
 
