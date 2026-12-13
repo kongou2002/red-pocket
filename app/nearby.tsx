@@ -119,6 +119,16 @@ export default function NearbyScreen() {
               {phase === 'asking' ? 'Waiting for them to accept' : phase === 'signing' ? 'Codes match? Sign' : peers.some((p) => p.receiving) ? 'Tap a phone' : 'Looking for phones…'}
             </Text>
             {code ? <Text style={{ fontSize: 30 }}>{code}</Text> : null}
+            {!code && phase === 'idle' ? (
+              peers.some((p) => p.receiving) ? (
+                <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.muted }}>Ask them to open Receive</Text>
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surface, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 }}>
+                  <Icon name="move-to-inbox" size={16} color={C.gold} />
+                  <Text style={{ fontFamily: F.b, fontSize: 14, color: C.text }}>Ask them to open Receive</Text>
+                </View>
+              )
+            ) : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Icon name="bluetooth" size={14} color={C.muted} />
               <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.muted }}>No internet needed</Text>
