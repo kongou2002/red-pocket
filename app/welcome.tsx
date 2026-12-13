@@ -4,7 +4,7 @@ import { Text, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { FanEnvelopes } from '@/components/art'
 import { useKit } from '@/components/give-form'
-import { Btn, C, F, Page } from '@/components/rp'
+import { Btn, C, F, Page, useKeyboardHeight } from '@/components/rp'
 import { InstallWallet, useConnect } from '@/components/wallet-connect'
 import { rename, setOnboarded, useEngine } from '@/lib/engine'
 import { createLocalWallet } from '@/lib/signer'
@@ -31,6 +31,7 @@ export default function Welcome() {
   const [name, setName] = useState(me.name)
   const c = useConnect()
   const kit = useKit()
+  const kb = useKeyboardHeight()
   const devnet = kit.cluster === 'devnet'
   const finish = () => {
     setOnboarded(true)
@@ -77,7 +78,7 @@ export default function Welcome() {
 
   if (step === 'name') {
     return (
-      <Page>
+      <Page style={{ paddingBottom: 20 + kb }}>
         <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
           <Title sub="Shown to phones nearby.">{'Your name'}</Title>
           <TextInput

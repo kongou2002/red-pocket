@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Path } from 'react-native-svg'
 import { BlurView } from 'expo-blur'
 import { Icon } from '@/components/icons'
-import { C, CoinDot, F } from '@/components/rp'
+import { C, CoinDot, F, useKeyboardHeight } from '@/components/rp'
 import { TAB_SPACE } from '@/components/tabbar'
 import { useEngine } from '@/lib/engine'
 import { fmtPrice, fmtQty, lookOf, useHoldings } from '@/lib/holdings'
@@ -63,6 +63,7 @@ export default function Coins() {
   const { market, err } = useMarket(online, api)
   const [tab, setTab] = useState<Tab>('Trending')
   const [q, setQ] = useState('')
+  const kb = useKeyboardHeight()
   const shownTab: Tab = online ? tab : 'In wallet'
   const held = new Map(holdings.rows.map((r) => [r.symbol, r]))
 
@@ -156,7 +157,7 @@ export default function Coins() {
         })}
       </ScrollView>
 
-      <View style={{ position: 'absolute', left: 30, right: 30, bottom: 24 + 60 + 14, height: 46, borderRadius: 999, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
+      <View style={{ position: 'absolute', left: 30, right: 30, bottom: kb ? kb + 12 : 24 + 60 + 14, height: 46, borderRadius: 999, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
         <BlurView intensity={40} tint="dark" experimentalBlurMethod="dimezisBlurView" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 8, backgroundColor: 'rgba(36,27,29,0.6)' }}>
           <Icon name="search" size={18} color={C.muted} />
           <TextInput value={q} onChangeText={setQ} placeholder="Search coins" placeholderTextColor={C.muted} style={{ flex: 1, fontFamily: F.m, fontSize: 14, color: C.text, paddingVertical: 0 }} autoCorrect={false} autoCapitalize="none" />
