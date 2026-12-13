@@ -31,7 +31,8 @@ export default function EnvelopeScreen() {
   const usd = value ? Math.round(value.usd * 100) / 100 : 0
   const units = value ? fmtQty(value.amount, value.entry.symbol) : (r.packet.meta.symbol ?? '')
   const meme = !!value && !['SOL', 'USDC'].includes(value.entry.symbol)
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/'))
+  // Done always lands on Home: back() would drop a giver on the stale Give screen under this one.
+  const close = () => router.replace('/')
   const details = <RoundIcon icon="info-outline" label="Details" onPress={() => router.push(`/details/${r.packet.id}`)} />
 
   if (r.role === 'receiver' && !r.opened) return <Closed r={r} verified={v.ok} details={details} symbol={value?.entry.symbol} />
