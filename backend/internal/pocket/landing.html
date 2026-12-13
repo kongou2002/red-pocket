@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .P}}<title>{{.P.Host}} sent you a lucky pocket · Red Pocket</title>
+<meta property="og:title" content="{{.P.Host}} sent a lucky pocket">
+<meta property="og:description" content="${{printf "%.2f" .P.TotalUSD}} in {{.P.Symbol}} · {{.P.N}} shares · Red Pocket">
+{{else}}<title>Red Pocket</title>{{end}}
+<meta name="robots" content="noindex">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #0E0B0C; color: #F7F2F0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    display: flex; justify-content: center; }
+  main { width: 100%; max-width: 420px; min-height: 100vh; display: flex; flex-direction: column; padding: 20px 20px 28px; }
+  .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #9C8E8A; background: #1B1416; padding: 7px 12px; border-radius: 999px; }
+  .av { width: 22px; height: 22px; border-radius: 999px; background: #F7F2F0; color: #0E0B0C; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; }
+  .env { position: relative; width: 150px; height: 206px; border-radius: 24px; background: #E5363B; overflow: hidden; box-shadow: 0 26px 50px rgba(229,54,59,.3);
+    transform-origin: 50% 85%; animation: wiggle 3s ease-in-out infinite; }
+  .env .flap { position: absolute; left: -16px; right: -16px; top: -80px; height: 150px; border-radius: 0 0 50% 50%; background: #C92A30; }
+  .env .seal { position: absolute; left: 50%; top: 66px; width: 48px; height: 48px; margin-left: -24px; border-radius: 999px; background: #F2C14E;
+    display: flex; align-items: center; justify-content: center; color: #8A2A00; font-size: 20px; font-weight: 800; }
+  @keyframes wiggle { 0%,67%,100% { transform: rotate(-4deg) } 6% { transform: rotate(9deg) } 13% { transform: rotate(-11deg) } 20% { transform: rotate(9deg) }
+    27% { transform: rotate(-9deg) } 34% { transform: rotate(7deg) } 41% { transform: rotate(-7deg) } 48% { transform: rotate(5deg) } 55% { transform: rotate(-5deg) } 62% { transform: rotate(2deg) } }
+  @media (prefers-reduced-motion: reduce) { .env { animation: none; transform: rotate(-4deg); } }
+  .amt { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .big { font-size: 44px; font-weight: 800; letter-spacing: -1.5px; line-height: 1; }
+  .sub { font-size: 14px; font-weight: 600; color: #9C8E8A; text-align: center; }
+  .who { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 320px; }
+  .who span { font-size: 12px; font-weight: 600; color: #F7F2F0; background: #1B1416; padding: 5px 10px; border-radius: 999px; }
+  .btns { display: flex; flex-direction: column; gap: 10px; }
+  a.btn { text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 60px; border-radius: 18px; font-size: 17px; font-weight: 700; }
+  a.primary { background: #E5363B; color: #fff; }
+  a.secondary { background: #1B1416; color: #F7F2F0; font-size: 14px; font-weight: 600; min-height: 56px; }
+  footer { margin-top: 14px; font-size: 12px; font-weight: 500; color: #6E625F; text-align: center; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <div class="stage">
+    {{if .P}}
+    <span class="chip"><span class="av">{{initial .P.Host}}</span>{{.P.Host}} sent you a lucky pocket</span>
+    <div class="env" aria-hidden="true"><div class="flap"></div><div class="seal">$</div></div>
+    <div class="amt">
+      <span class="big">${{printf "%.2f" .P.TotalUSD}}</span>
+      <span class="sub">in {{.P.Symbol}} · {{if .P.Open}}{{.P.SlotsLeft}} of {{.P.N}} left{{else}}ended{{end}} · {{if eq .P.Split "lucky"}}lucky split{{else}}equal split{{end}}</span>
+      {{if eq .P.Cluster "devnet"}}<span class="sub">Solana devnet · test tokens</span>{{end}}
+    </div>
+    {{if .P.Claims}}<div class="who">{{range .P.Claims}}<span>{{.Name}}{{if eq .Status "paid"}} · ✓{{end}}</span>{{end}}</div>{{end}}
+    {{else}}
+    <div class="env" aria-hidden="true"><div class="flap"></div><div class="seal">$</div></div>
+    <div class="amt"><span class="big" style="font-size:30px">Lucky pocket</span><span class="sub">This pocket was not found. It may have ended.</span></div>
+    {{end}}
+  </div>
+  <div class="btns">
+    <a class="btn primary" href="https://github.com/kongou2002/red-pocket/releases/latest">Get the app to open</a>
+    <a class="btn secondary" href="redpocket://pocket/{{.ID}}?link=1">I have it · open in app</a>
+  </div>
+  <footer>Red Pocket · Android · Prices by CoinGecko · Settles on Solana<br>Your share is paid by the host's phone. Nobody here holds your money.</footer>
+</main>
+</body>
+</html>

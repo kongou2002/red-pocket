@@ -16,7 +16,10 @@
 //	LOG_FORMAT             json (default) or text
 //	PORT / LISTEN_ADDR     default :8790 (LISTEN_ADDR e.g. 127.0.0.1:8790 behind Caddy)
 //	PATH_PREFIX            optional, e.g. /redpocket when served at https://host/redpocket
-//	DATA_DIR               state directory: faucet-state.json, devnet-funding.jsonl (default ./data)
+//	DATA_DIR               state directory: faucet-state.json, devnet-funding.jsonl, pockets.json (default ./data)
+//	POCKET_CLAIMS_PER_DEVICE  invite-link claims per device per hour, default 5
+//	POCKET_CLAIMS_PER_IP      invite-link claims per client IP per hour, default 30
+//	POCKET_REGISTERS_PER_IP   new pockets per client IP per hour, default 20
 //	ENV_FILE               optional .env file to load first (default ../.env when present)
 package main
 
@@ -46,6 +49,7 @@ import (
 	"redpocket/backend/internal/coins"
 	"redpocket/backend/internal/faucet"
 	"redpocket/backend/internal/passport"
+	"redpocket/backend/internal/pocket"
 	"redpocket/backend/internal/receipt"
 	"redpocket/backend/internal/relay"
 	"redpocket/backend/internal/venue"
@@ -142,6 +146,11 @@ func main() {
 	mux.HandleFunc("GET /api/tokens", s.json(func(*http.Request) (any, error) { return map[string]any{"tokens": passport.GiftTokens}, nil }))
 	mux.HandleFunc("POST /api/rpc/{cluster}", s.rpcProxy)
 	mux.HandleFunc("POST /api/devnet/fund", s.json(s.devnetFund))
+	pockets, err := pocket.Open(s.dataDir, envInt("POCKET_CLAIMS_PER_DEVICE", 5), envInt("POCKET_CLAIMS_PER_IP", 30), envInt("POCKET_REGISTERS_PER_IP", 20))
+	if err != nil {
+		log.Fatal(err)
+	}
+	pocket.Routes(mux, pockets)
 	var h http.Handler = mux
 	if prefix != "" {
 		h = stripPrefix(prefix, mux)

@@ -11,7 +11,7 @@ import type { VersionedTransaction } from '@solana/web3.js'
 import { useReduceMotion } from '@/components/art'
 import { Icon } from '@/components/icons'
 import { BackButton, Btn, C, F, Logo, Page, initial } from '@/components/rp'
-import { buildGift, chipInTarget, getState, handOver, joinPocket, markOpened, useEngine, type PacketRecord } from '@/lib/engine'
+import { buildGift, chipInTarget, claimLinkPocket, fetchLinkPocket, getState, handOver, joinPocket, linkClaimStatus, markOpened, payoutSettled, useEngine, type LinkClaim, type LinkPocket, type PacketRecord } from '@/lib/engine'
 import { fmtQty } from '@/lib/holdings'
 import { useWallet } from '@/lib/signer'
 import { friendlyError } from '@/lib/wallet'
@@ -52,13 +52,14 @@ function HostChip({ name, sub }: { name: string; sub: string }) {
 }
 
 export default function PocketScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, link } = useLocalSearchParams<{ id: string; link?: string }>()
   const np = useEngine((s) => s.nearbyPockets[id])
   const join = useEngine((s) => s.myJoins[id])
   const packets = useEngine((s) => s.packets)
   const payout = Object.values(packets).find((r) => r.pocket === id && r.pocketKind === 'payout' && r.role === 'receiver')
   const chips = Object.values(packets).filter((r) => r.pocket === id && r.pocketKind === 'chip' && r.role === 'giver')
-  if (payout) return <LuckyDraw r={payout} hostName={np?.host ?? payout.packet.meta?.from?.name ?? 'Someone'} claims={np?.claims} n={np?.n} totalUsd={np?.totalUsd} />
+  if (payout) return <PacketDraw r={payout} hostName={np?.host ?? payout.packet.meta?.from?.name ?? 'Someone'} claims={np?.claims} n={np?.n} totalUsd={np?.totalUsd} />
+  if (link) return <LinkJoin id={id} />
   if (!np) {
     return (
       <Page>
@@ -171,15 +172,28 @@ function Join({ id, chipsUsd, joining, error }: { id: string; chipsUsd: number; 
 }
 
 /** Lucky draw (8): the number rolls, then lands on the share this phone got. */
-function LuckyDraw({ r, hostName, claims, n, totalUsd }: { r: PacketRecord; hostName: string; claims?: { name: string; usd: number }[]; n?: number; totalUsd?: number }) {
-  const reduce = useReduceMotion()
+function PacketDraw({ r, ...rest }: { r: PacketRecord; hostName: string; claims?: { name: string; usd: number }[]; n?: number; totalUsd?: number }) {
   const v = verifyPacket(r.packet)
   const value = v.snapshot ? giftValue(v.gift, v.snapshot) : null
-  const usd = v.gift?.memo?.usd ?? value?.usd ?? 0
   const meme = value ? !['SOL', 'USDC'].includes(value.symbol) : false
-  const [shown, setShown] = useState(reduce || r.opened ? usd : 0)
-  const [landed, setLanded] = useState(reduce || !!r.opened)
-  const crown = useSharedValue(reduce || r.opened ? 1 : 0)
+  return (
+    <LuckyDraw
+      {...rest}
+      usd={v.gift?.memo?.usd ?? value?.usd ?? 0}
+      amountText={meme && value ? fmtQty(value.amount, value.symbol) : undefined}
+      settled={r.receipt?.status === 'confirmed'}
+      opened={!!r.opened}
+      onLanded={() => markOpened(r.packet.id)}
+    />
+  )
+}
+
+function LuckyDraw(p: { usd: number; amountText?: string; settled: boolean; opened: boolean; onLanded: () => void; hostName: string; claims?: { name: string; usd: number }[]; n?: number; totalUsd?: number }) {
+  const { usd, hostName, claims, n, totalUsd } = p
+  const reduce = useReduceMotion()
+  const [shown, setShown] = useState(reduce || p.opened ? usd : 0)
+  const [landed, setLanded] = useState(reduce || p.opened)
+  const crown = useSharedValue(reduce || p.opened ? 1 : 0)
   const all = claims ?? []
   const best = all.length ? Math.max(...all.map((c) => c.usd)) : usd
   const luckiest = usd >= best - 0.005
@@ -188,12 +202,12 @@ function LuckyDraw({ r, hostName, claims, n, totalUsd }: { r: PacketRecord; host
     const t0 = Date.now()
     const max = Math.max(usd * 2.2, 1)
     const id = setInterval(() => {
-      const p = (Date.now() - t0) / 1300
-      if (p >= 1) {
+      const prog = (Date.now() - t0) / 1300
+      if (prog >= 1) {
         clearInterval(id)
         setShown(usd)
         setLanded(true)
-        markOpened(r.packet.id)
+        p.onLanded()
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
         crown.value = withSpring(1, { damping: 7 })
         return
@@ -204,7 +218,7 @@ function LuckyDraw({ r, hostName, claims, n, totalUsd }: { r: PacketRecord; host
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const crownStyle = useAnimatedStyle(() => ({ transform: [{ scale: crown.value }], opacity: crown.value }))
-  const settled = r.receipt?.status === 'confirmed'
+  const settled = p.settled
   const opened = all.length
   const openedUsd = all.reduce((a, c) => a + c.usd, 0)
   const ranked = [...all].sort((a, b) => b.usd - a.usd)
@@ -219,9 +233,7 @@ function LuckyDraw({ r, hostName, claims, n, totalUsd }: { r: PacketRecord; host
         <View style={{ alignItems: 'center', gap: 8, paddingTop: 34, paddingBottom: 24 }}>
           <Text style={{ fontFamily: F.sb, fontSize: 15, color: C.muted }}>You got</Text>
           <Text style={{ fontFamily: F.xb, fontSize: 68, letterSpacing: -3, color: C.gold, fontVariant: ['tabular-nums'] }}>${shown.toFixed(2)}</Text>
-          {meme && value && landed ? (
-            <Text style={{ fontFamily: F.b, fontSize: 15, color: C.muted }}>{fmtQty(value.amount, value.symbol)}</Text>
-          ) : null}
+          {p.amountText && landed ? <Text style={{ fontFamily: F.b, fontSize: 15, color: C.muted }}>{p.amountText}</Text> : null}
           {landed && luckiest && all.length > 1 ? (
             <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(242,193,78,0.14)', marginTop: 4 }, crownStyle]}>
               <Icon name="crown" size={15} weight="fill" color={C.gold} />
@@ -267,6 +279,122 @@ function LuckyDraw({ r, hostName, claims, n, totalUsd }: { r: PacketRecord; host
         ) : null}
       </ScrollView>
       <Btn title="Done" onPress={() => router.replace('/')} />
+    </Page>
+  )
+}
+
+/** Invite link (needs internet): the API hands out a slot; the host's phone signs the share while it is online. */
+function LinkJoin({ id }: { id: string }) {
+  const online = useEngine((s) => s.online)
+  const [lp, setLp] = useState<LinkPocket | null>(null)
+  const [claim, setClaim] = useState<LinkClaim | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    let live = true
+    const tick = async () => {
+      try {
+        const pub = await fetchLinkPocket(id)
+        if (!live) return
+        setLp(pub)
+        setErr(null)
+        const c = await linkClaimStatus(id)
+        if (live && c) setClaim(c)
+        if (c?.status === 'paid' && c.sig && !settled) payoutSettled(pub.cluster, c.sig).then((ok) => live && ok && setSettled(true))
+      } catch (e) {
+        if (live) setErr(friendlyError(e))
+      }
+    }
+    tick()
+    const t = setInterval(tick, 3000)
+    return () => {
+      live = false
+      clearInterval(t)
+    }
+  }, [id, settled])
+  const doJoin = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      setClaim(await claimLinkPocket(id))
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+    } catch (e) {
+      setErr(friendlyError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const left = lp?.slotsLeft ?? 0
+  const queued = claim?.status === 'queued'
+  useShake(!!lp && !claim && online && !busy && left > 0 && lp.open, doJoin)
+  if (claim?.status === 'paid') {
+    return (
+      <LuckyDraw
+        usd={claim.usd ?? 0}
+        settled={settled}
+        opened={false}
+        onLanded={() => {}}
+        hostName={lp?.host ?? 'Someone'}
+        claims={lp?.claims.filter((c) => c.status === 'paid').map((c) => ({ name: c.name, usd: c.usd ?? 0 }))}
+        n={lp?.n}
+        totalUsd={lp?.totalUsd}
+      />
+    )
+  }
+  const usedSlots = lp ? lp.n - left : 0
+  return (
+    <Page style={{ paddingBottom: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+        <BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace('/pockets'))} />
+        {lp ? <HostChip name={lp.host} sub="lucky pocket" /> : null}
+        <View style={{ width: 44 }} />
+      </View>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+        <Text style={{ fontFamily: F.sb, fontSize: 14, color: C.muted }}>In the pot</Text>
+        <Text style={{ fontFamily: F.xb, fontSize: 64, letterSpacing: -2.5, color: C.text, fontVariant: ['tabular-nums'] }}>{lp ? `$${lp.totalUsd.toFixed(2)}` : '…'}</Text>
+        {lp ? (
+          <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.muted }}>
+            in {lp.symbol} · {lp.split === 'lucky' ? 'lucky split' : 'equal split'} · invite link
+          </Text>
+        ) : null}
+        {lp ? (
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 18 }}>
+            {Array.from({ length: lp.n }, (_, i) =>
+              i < usedSlots ? (
+                <View key={i} style={{ width: 42, height: 42, borderRadius: 999, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ fontFamily: F.xb, fontSize: 14, color: C.text }}>{i >= usedSlots - lp.claims.length ? initial(lp.claims[i - (usedSlots - lp.claims.length)].name) : '·'}</Text>
+                </View>
+              ) : (
+                <View key={i} style={{ width: 42, height: 42, borderRadius: 999, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.line }} />
+              ),
+            )}
+          </View>
+        ) : null}
+        {lp ? (
+          <Text style={{ fontFamily: F.b, fontSize: 13, color: left > 0 && lp.open ? C.text : C.muted }}>
+            {!lp.open ? 'This pocket has ended' : left > 0 ? `${left} of ${lp.n} left` : 'All opened'}
+          </Text>
+        ) : null}
+        {queued ? (
+          <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.gold, textAlign: 'center', marginTop: 8, paddingHorizontal: 24 }}>
+            {lp?.hostOnline ? `Your share is being signed on ${lp.host}'s phone…` : `Your slot is saved. ${lp?.host ?? 'The host'}'s phone pays it when it is online.`}
+          </Text>
+        ) : null}
+        {claim?.status === 'refused' ? <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.link, textAlign: 'center' }}>{claim.reason ?? 'The host could not pay this share'}</Text> : null}
+      </View>
+      {err ? <Text style={{ fontFamily: F.sb, fontSize: 12, color: C.link, textAlign: 'center', marginBottom: 8 }}>{err}</Text> : null}
+      {!online ? <Text style={{ fontFamily: F.sb, fontSize: 12, color: C.gold, textAlign: 'center', marginBottom: 8 }}>Invite links need internet. Nearby pockets work offline.</Text> : null}
+      <Pressable
+        disabled={!lp || !!claim || busy || !online || left <= 0 || !lp.open}
+        onPress={doJoin}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? C.redPressed : C.red, borderRadius: 18, padding: 6, paddingRight: 18, minHeight: 60, opacity: !lp || left <= 0 || !online || !lp.open ? 0.5 : 1 })}
+      >
+        <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: C.redPressed, alignItems: 'center', justifyContent: 'center' }}>
+          <Logo size={22} inverted />
+        </View>
+        <Text style={{ fontFamily: F.b, fontSize: 17, color: C.white }}>{queued ? 'Opening your share…' : busy ? 'Joining…' : left > 0 ? 'Join · shake to open' : 'No shares left'}</Text>
+      </Pressable>
     </Page>
   )
 }

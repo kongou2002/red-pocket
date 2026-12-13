@@ -161,8 +161,12 @@ export default function HostView() {
 
       {pk.status === 'live' ? (
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Btn title="Hold phones" kind="secondary" icon="keyboard-double-arrow-right" onPress={() => router.navigate('/pockets')} style={{ flex: 1 }} />
-          <Btn title={online ? 'End · refund rest' : 'End (needs internet)'} busy={busy} disabled={!online} onPress={end} style={{ flex: 1 }} />
+          {online ? (
+            <Btn title="Share link" icon="share" onPress={() => router.push(`/share/${id}`)} style={{ flex: 1 }} />
+          ) : (
+            <Btn title="Hold phones" kind="secondary" icon="keyboard-double-arrow-right" onPress={() => router.navigate('/pockets')} style={{ flex: 1 }} />
+          )}
+          <Btn title={online ? 'End · refund rest' : 'End (needs internet)'} kind={online ? 'secondary' : 'primary'} busy={busy} disabled={!online} onPress={end} style={{ flex: 1 }} />
         </View>
       ) : (
         <Btn title="Done" onPress={() => router.replace('/')} />

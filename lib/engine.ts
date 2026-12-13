@@ -43,6 +43,7 @@ import { receiptTrust, verifyAttestation } from '@/shared/receipt'
 import * as SecureStore from 'expo-secure-store'
 import { Keypair } from '@solana/web3.js'
 import bs58 from 'bs58'
+import { ed25519 } from '@noble/curves/ed25519'
 import { commitOf, isHex, newEntropy, newSeed, parsePayoutMsg, payoutMsg, pickIndex, setupMemo, endMemo, splitShares, POCKET_MAX_PEOPLE, POCKET_MAX_USD, type Split } from '@/shared/pocket'
 import { buildPocketEndTx, buildPocketSetupTx } from '@/shared/pocket-tx'
 export type { Hop, Packet }
@@ -110,7 +111,10 @@ export type HostPocket = {
   commit: string
   shares: string[] // remaining share amounts (raw)
   nonces: { account: string; value: string }[] // unused durable nonces now owned by the pocket key
-  claims: { packetId: string; name: string; wallet: string; amountRaw: string; usd: number; entropy: string; nonce: string; at: number }[]
+  claims: { packetId: string; name: string; wallet: string; amountRaw: string; usd: number; entropy: string; nonce: string; at: number; via?: 'nearby' | 'link'; reported?: boolean }[]
+  /** Published for invite links (the API hands out slots; this phone pays them while online). */
+  link?: boolean
+  linkClosed?: boolean
   status: 'live' | 'ended'
   createdAt: number
   setupSig: string
@@ -256,6 +260,7 @@ export async function boot() {
   checkOnline()
   timers.push(setInterval(checkOnline, 5000))
   timers.push(setInterval(() => state.peers.length && announcePockets(), 5000))
+  timers.push(setInterval(() => hostPoll().catch(() => {}), 5000))
   timers.push(setInterval(() => state.online && refreshOnline().catch(() => {}), 60_000))
 }
 
@@ -1164,37 +1169,40 @@ function onJoinFail(b: any) {
 }
 
 /** Host: give the next share to a joiner, signed by the pocket key (no wallet prompt). */
-async function onJoin(from: string, b: any) {
-  const pk = state.pockets[String(b.id)]
-  if (!pk || pk.status !== 'live') return
-  const fail = (reason: string) => transport?.send(from, { t: 'join-fail', id: pk.id, reason })
+type JoinAsk = { wallet: string; name: string; entropy: string }
+
+/**
+ * Host: give the next share of a pocket to a joiner, signed by the pocket key (no wallet prompt). Used for joiners
+ * nearby (over Nearby) and for invite-link claims (fetched from the API while online). Returns the payout packet, or
+ * an error string the joiner can be shown.
+ */
+async function payShare(id: string, ask: JoinAsk, via: 'nearby' | 'link'): Promise<{ packet: Packet; fresh: boolean } | string> {
+  const pk = state.pockets[id]
+  if (!pk || pk.status !== 'live') return 'This pocket has ended'
   let wallet: string
   try {
-    wallet = new PublicKey(String(b.wallet)).toBase58()
+    wallet = new PublicKey(String(ask.wallet)).toBase58()
   } catch {
-    return fail('Invalid wallet')
+    return 'Invalid wallet'
   }
-  if (!isHex(b.entropy, 8)) return fail('Invalid join')
+  if (!isHex(ask.entropy, 8)) return 'Invalid join'
   const existing = pk.claims.find((c) => c.wallet === wallet)
   if (existing) {
-    // they missed the packet: send it again
     const r = state.packets[existing.packetId]
-    if (r) {
-      transport?.send(from, { t: 'packet', packet: r.packet })
-      forward(r.packet.id)
-    }
-    return
+    return r ? { packet: r.packet, fresh: false } : 'Already opened'
   }
-  if (wallet === state.wallet) return fail('That is your own pocket')
-  if (!pk.shares.length || !pk.nonces.length) return fail('This pocket is empty')
+  if (wallet === state.wallet || wallet === pk.id) return 'That is your own pocket'
+  if (!pk.shares.length || !pk.nonces.length) return 'This pocket is empty'
   const mini = state.passport?.signed.minis?.[pk.symbol]
-  if (!mini) return fail('No price on the host phone')
+  if (!mini) return 'No price on the host phone'
   const entry = JSON.parse(mini.body).tokens[0]
   const { kp, seed } = await pocketSecret(pk.id)
   const live = state.pockets[pk.id] // re-read after the await
-  if (!live.shares.length || !live.nonces.length || live.claims.some((c) => c.wallet === wallet)) return
+  if (!live.shares.length || !live.nonces.length) return 'This pocket is empty'
+  const again = live.claims.find((c) => c.wallet === wallet)
+  if (again) return { packet: state.packets[again.packetId].packet, fresh: false }
   const k = live.claims.length
-  const idx = pickIndex(seed, b.entropy, k, live.shares.length)
+  const idx = pickIndex(seed, ask.entropy, k, live.shares.length)
   const amountRaw = BigInt(live.shares[idx])
   const nonce = live.nonces[0]
   const usd = Math.round((Number(amountRaw) / 10 ** live.decimals) * entry.priceUsd * 100) / 100
@@ -1206,13 +1214,13 @@ async function onJoin(from: string, b: any) {
     amountRaw,
     nonceAccount: nonce.account,
     nonceValue: nonce.value,
-    memo: giftMemo({ usd, rate: entry.priceUsd, snap: snapshotHash(mini), msg: payoutMsg(k + 1, live.n, b.entropy) }),
+    memo: giftMemo({ usd, rate: entry.priceUsd, snap: snapshotHash(mini), msg: payoutMsg(k + 1, live.n, ask.entropy) }),
   })
   tx.sign([kp])
   const packet = makePacket({ signedTx: Buffer.from(tx.serialize()).toString('base64'), priceSnapshot: mini, from: { name: displayName() }, symbol: live.symbol, cluster: live.cluster })
   const myTok = hopToken(rnd)
   packet.hopPath = [{ tok: myTok, online: state.online, at: now() }]
-  const name = String(b.name ?? 'Someone').slice(0, 24)
+  const name = String(ask.name ?? 'Someone').slice(0, 24) || 'Someone'
   set((s) => {
     const cur = s.pockets[pk.id]
     const shares = [...cur.shares]
@@ -1224,18 +1232,140 @@ async function onJoin(from: string, b: any) {
           ...cur,
           shares,
           nonces: cur.nonces.slice(1),
-          claims: [...cur.claims, { packetId: packet.id, name, wallet, amountRaw: String(amountRaw), usd, entropy: b.entropy, nonce: nonce.account, at: Date.now() }],
+          claims: [...cur.claims, { packetId: packet.id, name, wallet, amountRaw: String(amountRaw), usd, entropy: ask.entropy, nonce: nonce.account, at: Date.now(), via }],
         },
       },
       packets: { ...s.packets, [packet.id]: { packet, role: 'giver', status: 'carrying', forwardedTo: [], firstSeen: Date.now(), myTok, toName: name, pocket: pk.id, pocketKind: 'payout' } },
     }
   })
-  transport?.send(from, { t: 'packet', packet })
-  markForwarded(packet.id, from)
-  forward(packet.id) // also hand it to every other neighbour: if the direct link drops, it reaches the joiner through the mesh
-  log(`${name} opened a share of your lucky pocket ($${usd.toFixed(2)})`)
+  log(`${name} opened a share of your lucky pocket ($${usd.toFixed(2)}${via === 'link' ? ', invite link' : ''})`)
   announcePockets()
   if (state.online) submit(packet.id)
+  return { packet, fresh: true }
+}
+
+async function onJoin(from: string, b: any) {
+  const pk = state.pockets[String(b.id)]
+  if (!pk || pk.status !== 'live') return
+  const res = await payShare(pk.id, { wallet: String(b.wallet), name: String(b.name ?? ''), entropy: String(b.entropy ?? '') }, 'nearby')
+  if (typeof res === 'string') return void transport?.send(from, { t: 'join-fail', id: pk.id, reason: res })
+  transport?.send(from, { t: 'packet', packet: res.packet })
+  if (res.fresh) markForwarded(res.packet.id, from)
+  forward(res.packet.id) // also hand it to every other neighbour: if the direct link drops, it reaches the joiner through the mesh
+}
+
+// ---------------------------------------------------------------- invite links (need internet)
+/** Public URL people open from a chat. The API serves the landing page at /p/<id>. */
+export const LINK_BASE = 'https://redpocket.channguyen.io.vn'
+export const pocketLink = (id: string) => `${LINK_BASE}/p/${id}`
+
+async function pocketSign(id: string, msg: string) {
+  const { kp } = await pocketSecret(id)
+  return Buffer.from(ed25519.sign(new TextEncoder().encode(msg), kp.secretKey.slice(0, 32))).toString('hex')
+}
+
+async function api(path: string, body?: unknown) {
+  const res = await fetch(`${state.settings.proxyUrl}${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'content-type': 'application/json', 'x-device': await deviceId() },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const j = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(j?.error ?? `HTTP ${res.status}`)
+  return j
+}
+
+let device: string | null = null
+async function deviceId() {
+  if (device) return device
+  const k = 'redpocket.device.v1'
+  device = await SecureStore.getItemAsync(k).catch(() => null)
+  if (!device) {
+    device = Buffer.from(rnd(16)).toString('hex')
+    await SecureStore.setItemAsync(k, device).catch(() => {})
+  }
+  return device
+}
+
+/** Host: publish the pocket so an invite link works (online). Idempotent. */
+export async function linkPocket(id: string) {
+  const pk = state.pockets[id]
+  if (!pk) throw new Error('Unknown pocket')
+  if (!state.online) throw new Error('Invite links need internet')
+  const ts = Math.floor(Date.now() / 1000)
+  const taken = pk.claims.filter((c) => c.via !== 'link').length
+  const pub = await api('/api/pocket', {
+    id, cluster: pk.cluster, host: displayName(), symbol: pk.symbol, totalUsd: pk.totalUsd, n: pk.n, split: pk.split, taken, ts,
+    sig: await pocketSign(id, `redpocket:pocket-register:v1:${id}:${pk.cluster}:${pk.n}:${ts}`),
+  })
+  set((s) => ({ pockets: { ...s.pockets, [id]: { ...s.pockets[id], link: true } } }))
+  hostPoll().catch(() => {})
+  return pub as { slotsLeft: number; n: number }
+}
+
+let polling = false
+/** Host phone, online: report payouts and pay queued invite-link claims. Runs every few seconds. */
+async function hostPoll() {
+  if (polling || !state.online) return
+  polling = true
+  try {
+    for (const pk of Object.values(state.pockets)) {
+      if (!pk.link || pk.cluster !== state.settings.cluster || (pk.status === 'ended' && pk.linkClosed)) continue
+      const ts = Math.floor(Date.now() / 1000)
+      const paid = pk.claims
+        .filter((c) => c.via === 'link' && !c.reported)
+        .map((c) => ({ wallet: c.wallet, usd: c.usd, sig: bs58.encode(VersionedTransaction.deserialize(Buffer.from(state.packets[c.packetId].packet.signedTx, 'base64')).signatures[0]) }))
+      const res = await api(`/api/pocket/${pk.id}/host`, {
+        ts, sig: await pocketSign(pk.id, `redpocket:pocket-host:v1:${pk.id}:${ts}`),
+        taken: pk.claims.filter((c) => c.via !== 'link').length, open: pk.status === 'live', paid, refused: [],
+      })
+      const done = new Set(paid.map((p) => p.wallet))
+      set((s) => ({
+        pockets: {
+          ...s.pockets,
+          [pk.id]: { ...s.pockets[pk.id], linkClosed: s.pockets[pk.id].status === 'ended', claims: s.pockets[pk.id].claims.map((c) => (done.has(c.wallet) ? { ...c, reported: true } : c)) },
+        },
+      }))
+      const refused: { wallet: string; reason: string }[] = []
+      for (const q of (res.queued ?? []) as JoinAsk[]) {
+        if (state.pockets[pk.id].status !== 'live') break
+        const r = await payShare(pk.id, q, 'link')
+        if (typeof r === 'string') refused.push({ wallet: q.wallet, reason: r })
+      }
+      if (refused.length) {
+        const ts2 = Math.floor(Date.now() / 1000)
+        await api(`/api/pocket/${pk.id}/host`, { ts: ts2, sig: await pocketSign(pk.id, `redpocket:pocket-host:v1:${pk.id}:${ts2}`), taken: pk.claims.filter((c) => c.via !== 'link').length, open: true, paid: [], refused })
+      }
+    }
+  } finally {
+    polling = false
+  }
+}
+
+/** Joiner via link (online): the public view of a pocket. */
+export async function fetchLinkPocket(id: string) {
+  return (await api(`/api/pocket/${id}`)) as LinkPocket
+}
+export type LinkPocket = { id: string; cluster: Cluster; host: string; symbol: string; totalUsd: number; n: number; split: Split; slotsLeft: number; open: boolean; hostOnline: boolean; claims: { name: string; status: string; usd?: number }[] }
+export type LinkClaim = { wallet: string; slot: number; status: 'queued' | 'paid' | 'refused'; sig?: string; usd?: number; reason?: string }
+
+export async function claimLinkPocket(id: string): Promise<LinkClaim> {
+  if (!state.wallet) throw new Error('Connect your wallet first')
+  const entropy = state.myJoins[id]?.entropy ?? newEntropy(rnd)
+  set((s) => ({ myJoins: { ...s.myJoins, [id]: { entropy, at: Date.now() } } }))
+  return (await api(`/api/pocket/${id}/claim`, { wallet: state.wallet, name: displayName(), entropy })) as LinkClaim
+}
+export async function linkClaimStatus(id: string): Promise<LinkClaim | null> {
+  if (!state.wallet) return null
+  try {
+    return (await api(`/api/pocket/${id}/claim/${state.wallet}`)) as LinkClaim
+  } catch {
+    return null
+  }
+}
+/** Checks a payout signature on chain (API attestation or this phone's own RPC check). */
+export async function payoutSettled(cluster: Cluster, sig: string) {
+  return !!(await fetchAttestation(cluster, sig))
 }
 
 /** Host: end the pocket (needs internet). Returns what is not needed by unsettled payouts and reveals the seed. */
