@@ -7,11 +7,16 @@
 //	MAINNET_RPC_URL        mainnet-beta RPC (may contain a provider key; it stays on the server). Empty = mainnet off
 //	DEVNET_RPC_URL         default https://api.devnet.solana.com (SOLANA_RPC_URL is accepted as a fallback)
 //	VENUE_KEYPAIR          DEVNET ONLY: funds the test-SOL grant / test-USDC faucet. Optional; never used on mainnet
+//	FAUCET_GRANT_SOL       devnet test SOL per grant, default 0.1 (plus test USDC from the shared faucet program)
+//	FAUCET_WALLET_HOURS    one grant per wallet per this many hours, default 24
+//	FAUCET_IP_PER_DAY      grants per client IP per UTC day, default 5
+//	FAUCET_DAILY_SOL       total devnet SOL granted per UTC day, default 3
 //	RPC_READS_PER_MIN      per client IP, default 300
 //	RELAY_SENDS_PER_MIN    per client IP, default 20
+//	LOG_FORMAT             json (default) or text
 //	PORT / LISTEN_ADDR     default :8790 (LISTEN_ADDR e.g. 127.0.0.1:8790 behind Caddy)
 //	PATH_PREFIX            optional, e.g. /redpocket when served at https://host/redpocket
-//	DATA_DIR               where devnet-funding.jsonl is appended (default ./data)
+//	DATA_DIR               state directory: faucet-state.json, devnet-funding.jsonl (default ./data)
 //	ENV_FILE               optional .env file to load first (default ../.env when present)
 package main
 
@@ -25,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,14 +43,13 @@ import (
 	"github.com/gagliardetto/solana-go/rpc"
 
 	"redpocket/backend/internal/coingecko"
+	"redpocket/backend/internal/faucet"
 	"redpocket/backend/internal/passport"
 	"redpocket/backend/internal/relay"
 	"redpocket/backend/internal/venue"
 )
 
 const (
-	devnetGrant   = 400_000_000 // 0.4 devnet SOL: test gifts + wallet-paid nonce rent + fees
-	fundCooldown  = 120 * time.Second
 	maxBody       = 64 << 10
 	devnetRPCURL  = "https://api.devnet.solana.com"
 	clusterMain   = "mainnet-beta"
@@ -67,12 +72,19 @@ type server struct {
 	reads    *relay.Limiter
 	sends    *relay.Limiter
 	upstream *http.Client
+	ledger   *faucet.Ledger // devnet faucet limits, nil when the faucet is off
+	started  time.Time
 	mu       sync.Mutex
-	lastFund map[string]time.Time
 }
 
 func main() {
 	loadEnv()
+	var lh slog.Handler = slog.NewJSONHandler(os.Stdout, nil)
+	if os.Getenv("LOG_FORMAT") == "text" {
+		lh = slog.NewTextHandler(os.Stdout, nil)
+	}
+	slog.SetDefault(slog.New(lh))
+	log.SetFlags(0)
 	key := os.Getenv("COINGECKO_PRO_API_KEY")
 	if key == "" {
 		log.Fatal("COINGECKO_PRO_API_KEY is not set")
@@ -90,7 +102,7 @@ func main() {
 		reads:    relay.NewLimiter(envInt("RPC_READS_PER_MIN", 300), time.Minute),
 		sends:    relay.NewLimiter(envInt("RELAY_SENDS_PER_MIN", 20), time.Minute),
 		upstream: &http.Client{Timeout: 30 * time.Second},
-		lastFund: map[string]time.Time{},
+		started:  time.Now(),
 	}
 	if u := os.Getenv("MAINNET_RPC_URL"); u != "" {
 		s.rpcURLs[clusterMain] = u
@@ -105,8 +117,22 @@ func main() {
 	if err := os.MkdirAll(s.dataDir, 0o755); err != nil {
 		log.Fatal(err)
 	}
+	if s.venue != nil {
+		lim := faucet.Limits{
+			GrantLamports:  uint64(envFloat("FAUCET_GRANT_SOL", 0.1) * 1e9),
+			WalletCooldown: time.Duration(envFloat("FAUCET_WALLET_HOURS", 24) * float64(time.Hour)),
+			IPPerDay:       envInt("FAUCET_IP_PER_DAY", 5),
+			DailyLamports:  uint64(envFloat("FAUCET_DAILY_SOL", 3) * 1e9),
+		}
+		if s.ledger, err = faucet.Open(s.dataDir, lim, nil); err != nil {
+			log.Fatal(err)
+		}
+	}
 	prefix := strings.TrimRight(os.Getenv("PATH_PREFIX"), "/")
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "uptimeSec": int(time.Since(s.started).Seconds())})
+	})
 	mux.HandleFunc("GET /api/health", s.json(s.health))
 	mux.HandleFunc("GET /api/passport", s.json(func(r *http.Request) (any, error) { return s.issuer.Get(r.Context()) }))
 	mux.HandleFunc("GET /api/tokens", s.json(func(*http.Request) (any, error) { return map[string]any{"tokens": passport.GiftTokens}, nil }))
@@ -118,7 +144,7 @@ func main() {
 	}
 	addr := env("LISTEN_ADDR", ":"+env("PORT", "8790"))
 	_, mainnet := s.rpcURLs[clusterMain]
-	log.Printf("redpocket-api on %s%s (passport signer %s, mainnet rpc %v, devnet faucet %v)", addr, prefix, s.issuer.Pubkey(), mainnet, s.venue != nil)
+	slog.Info("start", "addr", addr, "prefix", prefix, "passportSigner", s.issuer.Pubkey(), "mainnetRPC", mainnet, "devnetFaucet", s.venue != nil)
 	srv := &http.Server{Addr: addr, Handler: cors(logged(h)), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -174,7 +200,9 @@ func (s *server) health(r *http.Request) (any, error) {
 	}
 	if s.venue != nil {
 		bal, err := s.venue.Balance(r.Context())
-		out["devnetFaucet"] = map[string]any{"venue": s.venue.Pubkey().String(), "sol": bal, "err": errString(err)}
+		f := s.ledger.Stats()
+		f["venue"], f["venueSol"], f["err"] = s.venue.Pubkey().String(), bal, errString(err)
+		out["devnetFaucet"] = f
 	}
 	return out, nil
 }
@@ -304,18 +332,23 @@ func (s *server) devnetFund(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, httpError{400, "invalid wallet address"}
 	}
-	s.mu.Lock()
-	if time.Since(s.lastFund[owner.String()]) < fundCooldown {
-		s.mu.Unlock()
-		return nil, httpError{429, "Test funds were just sent to this wallet; try again in a minute"}
+	ip := relay.ClientIP(r)
+	if err := s.ledger.Reserve(owner.String(), ip); err != nil {
+		var d *faucet.Denied
+		if errors.As(err, &d) {
+			slog.Info("faucet denied", "reason", d.Reason, "retryAfterSec", int(d.RetryAfter.Seconds()))
+			return nil, httpError{429, fmt.Sprintf("%s (retry in %s)", d.Reason, d.RetryAfter.Round(time.Minute))}
+		}
+		return nil, fmt.Errorf("faucet ledger: %w", err)
 	}
-	s.lastFund[owner.String()] = time.Now()
-	s.mu.Unlock()
-	tx, err := s.venue.BuildDevnetFundTx(r.Context(), owner, devnetGrant)
+	grant := s.ledger.Limits.GrantLamports
+	tx, err := s.venue.BuildDevnetFundTx(r.Context(), owner, grant)
 	if err != nil {
+		s.ledger.Release(owner.String(), ip)
 		return nil, fmt.Errorf("devnet fund tx: %w", err)
 	}
-	rec := fundRecord{At: time.Now().UTC().Format(time.RFC3339Nano), Wallet: owner.String(), SolGrant: devnetGrant / 1e9}
+	rec := fundRecord{At: time.Now().UTC().Format(time.RFC3339Nano), Wallet: owner.String(), SolGrant: float64(grant) / 1e9}
+	slog.Info("faucet grant", "wallet", rec.Wallet, "sol", rec.SolGrant)
 	if f, err := os.OpenFile(filepath.Join(s.dataDir, "devnet-funding.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 		_ = json.NewEncoder(f).Encode(rec)
 		f.Close()
@@ -348,13 +381,20 @@ func logged(next http.Handler) http.Handler {
 		t := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		next.ServeHTTP(sw, r)
-		log.Printf("%s %s %d %dms", r.Method, r.URL.Path, sw.status, time.Since(t).Milliseconds())
+		slog.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(t).Milliseconds(), "ip", relay.ClientIP(r))
 	})
 }
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
+	}
+	return def
+}
+
+func envFloat(k string, def float64) float64 {
+	if f, err := strconv.ParseFloat(os.Getenv(k), 64); err == nil && f > 0 {
+		return f
 	}
 	return def
 }

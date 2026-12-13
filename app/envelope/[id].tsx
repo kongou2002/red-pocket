@@ -1,3 +1,4 @@
+// One envelope, three moments: closed (shake to open), on its way (hop dots), settled (big check).
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Linking, Pressable, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -5,72 +6,72 @@ import { MaterialIcons } from '@expo/vector-icons'
 import { Accelerometer } from 'expo-sensors'
 import * as Haptics from 'expo-haptics'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated'
-import QRCode from 'react-qr-code'
-import { giftValue, paysOwner, verifyPacket } from '@/shared/gift'
-import { checkEnvelope } from '@/shared/policy'
-import { CLUSTERS, explorerTx } from '@/shared/tokens'
-import { Attribution, Btn, C, Card, Check, H, HopPath, Screen, T, fmtAmount, fmtUsd, short } from '@/components/rp'
-import { markOpened, packetLink, useEngine } from '@/lib/engine'
+import { CountUp, FadeUp, HopDots, SuccessBurst, WigglingEnvelope } from '@/components/art'
+import { Attribution, Big, Btn, C, F, Page, RoundIcon, T, fmtAmount, initial } from '@/components/rp'
+import { markOpened, useEngine, type PacketRecord } from '@/lib/engine'
+import { setDraft } from '@/lib/draft'
+import { giftValue, verifyPacket } from '@/shared/gift'
+import { explorerTx } from '@/shared/tokens'
 
 export default function EnvelopeScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const r = useEngine((s) => s.packets[id])
-  const wallet = useEngine((s) => s.wallet)
-  const [showQr, setShowQr] = useState(false)
   const v = useMemo(() => (r ? verifyPacket(r.packet) : null), [r])
   if (!r || !v) {
     return (
-      <Screen title="Envelope">
-        <T>Not found.</T>
-        <Btn title="Back" onPress={() => router.back()} />
-      </Screen>
+      <Page>
+        <T>Envelope not found.</T>
+        <Btn title="Back" onPress={() => router.replace('/')} />
+      </Page>
     )
   }
-  const closed = r.role === 'receiver' && !r.opened
+  const usd = v.gift?.memo?.usd ?? 0
+  const value = v.snapshot ? giftValue(v.gift, v.snapshot) : null
+  const units = value ? `${fmtAmount(value.amount, 4)} ${value.entry.symbol}` : (r.packet.meta.symbol ?? '')
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/'))
+  const details = <RoundIcon icon="info-outline" label="Details" onPress={() => router.push(`/details/${r.packet.id}`)} />
+
+  if (r.role === 'receiver' && !r.opened) return <Closed r={r} verified={v.ok} details={details} symbol={value?.entry.symbol} />
+  return <Opened r={r} usd={usd} units={units} details={details} close={close} fetchedAt={v.snapshot?.fetchedAt} />
+}
+
+/** Opened/sent → (Done, once settled) → success screen. Envelopes already settled when opened go straight there. */
+function Opened(p: { r: PacketRecord; usd: number; units: string; details: React.ReactNode; close: () => void; fetchedAt?: number }) {
+  const [showSettled, setShowSettled] = useState(p.r.receipt?.status === 'confirmed')
+  if (showSettled) return <Settled r={p.r} usd={p.usd} details={p.details} close={p.close} />
+  return <OnItsWay {...p} onDone={() => (p.r.receipt?.status === 'confirmed' ? setShowSettled(true) : p.close())} />
+}
+
+function Header({ left, right }: { left?: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <Screen
-      title={r.role === 'giver' ? `To ${r.packet.meta.to?.name ?? ''}` : `From ${r.packet.meta.from?.name ?? 'someone'}`}
-      subtitle={r.role === 'relay' ? 'You are carrying this envelope for someone else' : undefined}
-      right={
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <MaterialIcons name="close" size={28} color="#fff" />
-        </Pressable>
-      }
-    >
-      {closed ? <ShakeToOpen id={r.packet.id} /> : <Opened r={r} v={v} wallet={wallet} />}
-      <Card>
-        <H>Delivery</H>
-        <HopPath hops={r.receipt?.route ?? r.packet.hopPath} receipt={r.receipt} pending />
-        <Receipt r={r} />
-      </Card>
-      {r.role === 'giver' && r.status !== 'confirmed' ? (
-        <Card>
-          <H>Fallback: show as QR</H>
-          <T small muted>If radios fail, the receiver can scan this. Anyone who carries it can only deliver it to the receiver.</T>
-          {showQr ? (
-            <View style={{ alignItems: 'center', backgroundColor: '#fff', padding: 8 }}>
-              <QRCode value={packetLink(r.packet)} size={300} level="L" />
-            </View>
-          ) : (
-            <Btn title="Show envelope QR" kind="ghost" icon="qr-code-2" onPress={() => setShowQr(true)} />
-          )}
-        </Card>
-      ) : null}
-    </Screen>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+      {left ?? <View style={{ width: 44 }} />}
+      {right ?? <View style={{ width: 44 }} />}
+    </View>
   )
 }
 
-function ShakeToOpen({ id }: { id: string }) {
-  const wobble = useSharedValue(0)
-  const scale = useSharedValue(1)
+function FromChip({ name }: { name: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surface, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 }}>
+      <View style={{ width: 22, height: 22, borderRadius: 999, backgroundColor: C.text, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ fontFamily: F.xb, fontSize: 11, color: C.bg }}>{initial(name)}</Text>
+      </View>
+      <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.muted }}>From {name}</Text>
+    </View>
+  )
+}
+
+/** Receive: the closed envelope wiggles until the phone is shaken (or tapped). */
+function Closed({ r, verified, details, symbol }: { r: PacketRecord; verified: boolean; details: React.ReactNode; symbol?: string }) {
+  const out = useSharedValue(1)
   const opening = useRef(false)
-  const [level, setLevel] = useState(0)
   const open = () => {
     if (opening.current) return
     opening.current = true
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-    scale.value = withSequence(withSpring(1.15), withTiming(0.0, { duration: 350, easing: Easing.in(Easing.quad) }))
-    setTimeout(() => markOpened(id), 380)
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+    out.value = withSequence(withSpring(1.12, { damping: 8 }), withTiming(0, { duration: 320, easing: Easing.in(Easing.quad) }))
+    setTimeout(() => markOpened(r.packet.id), 380)
   }
   useEffect(() => {
     Accelerometer.setUpdateInterval(80)
@@ -78,119 +79,125 @@ function ShakeToOpen({ id }: { id: string }) {
     let last = 0
     const sub = Accelerometer.addListener(({ x, y, z }) => {
       const g = Math.sqrt(x * x + y * y + z * z)
-      setLevel(Math.min(1, Math.max(0, (g - 1) / 1.2)))
       if (g > 1.7) {
         const t = Date.now()
         hits = t - last < 1200 ? hits + 1 : 1
         last = t
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy)
-        wobble.value = withSequence(withTiming(-12, { duration: 60 }), withTiming(12, { duration: 90 }), withTiming(0, { duration: 60 }))
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {})
         if (hits >= 2) open()
       }
     })
     return () => sub.remove()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${wobble.value}deg` }, { scale: scale.value }] }))
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: out.value }], opacity: out.value > 0.05 ? 1 : 0 }))
   return (
-    <Card style={{ alignItems: 'center', paddingVertical: 28 }}>
-      <Animated.View style={[{ width: 200, height: 270, borderRadius: 22, backgroundColor: C.red, alignItems: 'center', overflow: 'hidden', borderWidth: 3, borderColor: C.gold }, style]}>
-        <View style={{ position: 'absolute', top: -120, width: 320, height: 220, borderRadius: 160, backgroundColor: C.redDark }} />
-        <View style={{ marginTop: 78, width: 84, height: 84, borderRadius: 42, backgroundColor: C.gold, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: '#E0A82E' }}>
-          <Text style={{ fontSize: 40, fontWeight: '900', color: C.red }}>福</Text>
-        </View>
-        <Text style={{ color: C.goldSoft, fontWeight: '800', marginTop: 26, letterSpacing: 2 }}>RED POCKET</Text>
-      </Animated.View>
-      <H style={{ marginTop: 18 }}>Shake to open</H>
-      <View style={{ width: 200, height: 8, borderRadius: 4, backgroundColor: C.line, overflow: 'hidden' }}>
-        <View style={{ width: `${Math.round(level * 100)}%`, height: 8, backgroundColor: C.gold }} />
+    <Page>
+      <Header left={<View style={{ width: 44 }} />} right={details} />
+      <View style={{ alignItems: 'center', marginTop: -36 }}>
+        <FromChip name={r.packet.meta.from?.name ?? 'someone'} />
       </View>
-      <Pressable onPress={open} hitSlop={10}>
-        <T small muted style={{ marginTop: 8, textDecorationLine: 'underline' }}>
-          Can't shake? Tap to open
-        </T>
-      </Pressable>
-    </Card>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 34 }}>
+        <Pressable onPress={open}>
+          <Animated.View style={style}>
+            <WigglingEnvelope symbol={symbol === 'USDC' ? '$' : '$'} />
+          </Animated.View>
+        </Pressable>
+        <View style={{ alignItems: 'center', gap: 8 }}>
+          <Text style={{ fontFamily: F.xb, fontSize: 28, letterSpacing: -0.6, color: C.text }}>Shake to open</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <MaterialIcons name={verified ? 'check' : 'close'} size={15} color={verified ? C.successSoft : C.link} />
+            <Text style={{ fontFamily: F.sb, fontSize: 13, color: verified ? C.successSoft : C.link }}>{verified ? 'Price verified' : 'Could not verify'}</Text>
+          </View>
+        </View>
+      </View>
+      <Btn title="Tap to open instead" kind="secondary" onPress={open} />
+    </Page>
   )
 }
 
-function Opened({ r, v, wallet }: { r: any; v: ReturnType<typeof verifyPacket>; wallet: string | null }) {
-  const snap = v.snapshot
-  const atTap = snap ? giftValue(v.gift, snap) : null
-  const entry = snap?.tokens?.[0]
-  const exit = entry && atTap ? checkEnvelope(atTap.amount, entry, snap, Math.floor(Date.now() / 1000)) : null
-  const mine = !!wallet && paysOwner(v.gift?.transfer, wallet)
-  const memo = v.gift?.memo
-  const scale = useSharedValue(0.6)
-  useEffect(() => {
-    scale.value = withSpring(1, { damping: 9 })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-  const pop = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
+/** Opened or sent, not settled yet: the amount and the hop dots toward Solana. */
+function OnItsWay({ r, usd, units, details, onDone, fetchedAt }: { r: PacketRecord; usd: number; units: string; details: React.ReactNode; onDone: () => void; fetchedAt?: number }) {
+  const from = r.packet.meta.from?.name ?? 'Someone'
+  const to = r.packet.meta.to?.name ?? 'them'
+  const title = r.role === 'receiver' ? `${from} gave you` : r.role === 'giver' ? `You gave ${to}` : 'Carrying for someone nearby'
+  const failed = r.receipt?.status === 'failed'
+  const settled = r.receipt?.status === 'confirmed'
+  // Real relay state: phones reached so far (the giver's own hop included); the receipt's route once it is back.
+  const reached = (r.receipt?.route ?? r.packet.hopPath).length
+  const status = settled ? 'Done' : failed ? 'Failed' : r.status === 'submitting' ? 'Settling now' : 'Waiting for internet'
   return (
-    <>
-      <Animated.View style={pop}>
-        <Card tone="red" style={{ alignItems: 'center', paddingVertical: 22 }}>
-          <T style={{ color: C.goldSoft, fontWeight: '700' }}>{memo?.msg || 'Happy Lunar New Year!'}</T>
-          <Text style={{ color: '#fff', fontSize: 38, fontWeight: '900', marginTop: 6 }}>
-            {atTap ? `${fmtAmount(atTap.amount)} ${atTap.symbol}` : r.packet.meta.symbol}
-          </Text>
-          <Text style={{ color: C.gold, fontSize: 22, fontWeight: '800' }}>{memo ? `worth ${fmtUsd(memo.usd)} at the tap` : ''}</Text>
-          {memo ? <T small style={{ color: C.goldSoft }}>1 {atTap?.symbol ?? r.packet.meta.symbol} = ${memo.rateStr} (CoinGecko, committed in the memo)</T> : null}
-          <T small style={{ color: C.goldSoft }}>
-            {(r.packet.cluster ?? 'devnet') === 'devnet'
-              ? `Devnet test asset, priced from the real ${atTap?.symbol ?? r.packet.meta.symbol} on CoinGecko`
-              : `Real ${atTap?.symbol ?? r.packet.meta.symbol} on Solana Mainnet, priced on CoinGecko`}
-          </T>
-        </Card>
-      </Animated.View>
-      <Card>
-        <H>Verified on this phone, offline</H>
-        <Check pass={!v.gift?.errors?.length} label="Signed by the giver's wallet" detail={short(v.gift?.payer, 6)} />
-        <Check pass={mine || r.role !== 'receiver'} label={r.role === 'receiver' ? 'Pays your wallet' : `Pays ${r.packet.meta.to?.name ?? 'the receiver'}`} detail={short(r.packet.meta.to?.wallet, 6)} />
-        <Check pass={!!snap} label="CoinGecko snapshot signed by the Red Pocket API" detail={snap ? `fetched ${new Date(snap.fetchedAt * 1000).toLocaleTimeString()}` : undefined} />
-        <Check pass={v.ok} label="Snapshot hash matches the memo inside the signed transaction" detail={memo ? `snap=${memo.snap.slice(0, 12)}… usd=${memo.usd.toFixed(2)} rate=${memo.rateStr}` : undefined} />
-        <Check pass={!!v.gift?.nonceAccount} label="Single-use: durable nonce advances when it lands" detail={short(v.gift?.nonceAccount, 6)} />
-      </Card>
-      {exit && entry ? (
-        <Card>
-          <H>Can you sell it?</H>
-          <Check pass={exit.giftable} label="Exit side depth" detail={`$${Math.round(entry.exitSideLiquidityUsd).toLocaleString('en-US')} of ${entry.exitSymbol} in ${entry.poolName} (${entry.dex})`} />
-          <Check pass={exit.withinCap} label="Modeled sell impact" detail={`${(exit.modeledImpact * 100).toFixed(4)}% for this amount (cap 5%)`} />
-          {entry.volume24hUsd != null ? <T small muted>24h volume ${Math.round(entry.volume24hUsd).toLocaleString('en-US')} · {entry.sells24h} sells</T> : null}
-        </Card>
-      ) : null}
-      <Attribution fetchedAt={snap?.fetchedAt} />
-    </>
+    <Page>
+      <Header right={details} />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+        <FadeUp>
+          <Text style={{ fontFamily: F.sb, fontSize: 14, color: C.muted }}>{title}</Text>
+        </FadeUp>
+        <FadeUp delay={80}>
+          <Big>{`$${usd.toFixed(2)}`}</Big>
+        </FadeUp>
+        <FadeUp delay={160}>
+          <Text style={{ fontFamily: F.sb, fontSize: 14, color: C.muted }}>{units}</Text>
+        </FadeUp>
+      </View>
+      <View style={{ backgroundColor: C.surface, borderRadius: 22, padding: 18, gap: 16, marginBottom: 14 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {settled ? <MaterialIcons name="check-circle" size={16} color={C.success} /> : null}
+            <Text style={{ fontFamily: F.b, fontSize: 14, color: C.text }}>{settled ? 'Settled on Solana' : 'On its way to Solana'}</Text>
+          </View>
+          <Text style={{ fontFamily: F.sb, fontSize: 12, color: settled ? C.successSoft : failed ? C.link : C.gold }}>{status}</Text>
+        </View>
+        <HopDots reached={reached} settled={settled} failed={failed} />
+        {failed ? <T small style={{ color: C.link }}>{r.receipt?.err}</T> : null}
+      </View>
+      <Attribution fetchedAt={fetchedAt} />
+      <Btn title="Done" onPress={onDone} style={{ marginTop: 10 }} />
+    </Page>
   )
 }
 
-function Receipt({ r }: { r: any }) {
-  const rc = r.receipt
-  if (!rc) {
-    return (
-      <T small muted>
-        {r.status === 'submitting' ? `Submitting to Solana ${CLUSTERS[(r.packet.cluster ?? 'devnet') as keyof typeof CLUSTERS].label}…` : 'Waiting for a phone with internet. The envelope keeps hopping until one is found.'}
-      </T>
-    )
-  }
-  const delta = rc.valueAtSettlement ? rc.valueAtSettlement.usd - rc.valueAtTap.usd : null
+/** Settled on Solana: the big check, the path, the Explorer link. */
+function Settled({ r, usd, details, close }: { r: PacketRecord; usd: number; details: React.ReactNode; close: () => void }) {
+  const rc = r.receipt!
+  const word = r.role === 'receiver' ? 'Received' : r.role === 'giver' ? 'Sent' : 'Delivered'
+  // Privacy: never name the phones that carried it.
+  const relays = Math.max(0, rc.route.length - 1)
+  const path = relays === 0 ? 'Settled directly' : `Relayed by ${relays} nearby phone${relays > 1 ? 's' : ''}`
+  const cluster = r.packet.cluster ?? 'devnet'
   return (
-    <View style={{ gap: 6 }}>
-      <Check pass={rc.status === 'confirmed'} label={rc.status === 'confirmed' ? `Confirmed on ${CLUSTERS[(r.packet.cluster ?? 'devnet') as keyof typeof CLUSTERS].label}, slot ${rc.slot}` : `Failed: ${rc.err}`} detail={`Submitted by ${rc.submittedBy.name}`} />
-      <T small>Value at tap: {fmtUsd(rc.valueAtTap.usd)} at ${rc.valueAtTap.rate} (CoinGecko, {new Date(rc.valueAtTap.fetchedAt * 1000).toLocaleTimeString()})</T>
-      {rc.valueAtSettlement ? (
-        <T small>
-          Value at settlement: {fmtUsd(rc.valueAtSettlement.usd)} at ${Number(rc.valueAtSettlement.rate.toPrecision(8))} (CoinGecko, {new Date(rc.valueAtSettlement.fetchedAt * 1000).toLocaleTimeString()})
-          {delta != null ? `  ${delta >= 0 ? '+' : '-'}$${Math.abs(delta).toFixed(2)}` : ''}
-        </T>
-      ) : null}
-      <Pressable onPress={() => Linking.openURL(explorerTx(rc.signature, r.packet.cluster ?? 'devnet'))}>
-        <T small style={{ color: C.red, textDecorationLine: 'underline' }}>
-          {short(rc.signature, 10)} · open in Solana Explorer
-        </T>
-      </Pressable>
-      <Attribution fetchedAt={rc.valueAtSettlement?.fetchedAt} />
-    </View>
+    <Page>
+      <Header right={details} />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+        <SuccessBurst />
+        <FadeUp delay={300}>
+          <Text style={{ fontFamily: F.b, fontSize: 18, color: C.text, marginTop: 6 }}>{word}</Text>
+        </FadeUp>
+        <FadeUp delay={400}>
+          <CountUp to={usd} style={{ fontFamily: F.xb, fontSize: 44, letterSpacing: -1.5, color: C.text }} />
+        </FadeUp>
+        <FadeUp delay={500}>
+          <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.muted, textAlign: 'center' }}>{path}</Text>
+        </FadeUp>
+        <FadeUp delay={600}>
+          <Pressable onPress={() => Linking.openURL(explorerTx(rc.signature, cluster))} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}>
+            <Text style={{ fontFamily: F.b, fontSize: 14, color: C.link }}>View on Explorer</Text>
+            <MaterialIcons name="north-east" size={15} color={C.link} />
+          </Pressable>
+        </FadeUp>
+      </View>
+      {r.role === 'receiver' ? (
+        <Btn
+          title="Give one back"
+          kind="secondary"
+          onPress={() => {
+            setDraft({ digits: String(Math.max(1, Math.round(usd))) })
+            router.replace('/')
+          }}
+        />
+      ) : (
+        <Btn title="Done" kind="secondary" onPress={close} />
+      )}
+    </Page>
   )
 }

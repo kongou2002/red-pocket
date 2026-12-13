@@ -10,8 +10,8 @@ import { buildNonceCloseTx, buildNonceSetupTx, NONCE_ACCOUNT_LENGTH, NONCE_RENT_
 import { CLUSTERS, clusterMint, GIFT_TOKENS, type Cluster } from '@/shared/tokens'
 import { SimTransport, type Neighbour, type Transport } from './transport'
 
-/** Release builds start on mainnet; EXPO_PUBLIC_DEFAULT_CLUSTER=devnet makes a judge/demo build. Switchable in Settings. */
-export const DEFAULT_CLUSTER: Cluster = process.env.EXPO_PUBLIC_DEFAULT_CLUSTER === 'devnet' ? 'devnet' : 'mainnet-beta'
+/** Builds start on devnet (free test funds); EXPO_PUBLIC_DEFAULT_CLUSTER=mainnet-beta flips it. Switchable in Settings. */
+export const DEFAULT_CLUSTER: Cluster = process.env.EXPO_PUBLIC_DEFAULT_CLUSTER === 'mainnet-beta' ? 'mainnet-beta' : 'devnet'
 
 /**
  * Solana JSON-RPC goes through the Red Pocket API (/api/rpc/<cluster>) so no RPC provider key ships in the APK.
@@ -80,6 +80,8 @@ export type PassportState = {
 
 export type State = {
   me: { id: string; name: string }
+  /** First-run setup finished (name, wallet, optional faucet + kit). */
+  onboarded: boolean
   settings: { proxyUrl: string; simUrl: string; transport: 'sim' | 'nearby' | 'off'; cluster: Cluster }
   online: boolean
   onlineCheckedAt: number
@@ -98,12 +100,13 @@ export type State = {
 
 const DEFAULTS: State = {
   me: { id: '', name: '' },
-  settings: { proxyUrl: DEFAULT_API_URL, simUrl: 'ws://localhost:8791', transport: 'sim', cluster: DEFAULT_CLUSTER },
+  onboarded: false,
+  settings: { proxyUrl: DEFAULT_API_URL, simUrl: 'ws://localhost:8791', transport: 'nearby', cluster: DEFAULT_CLUSTER },
   online: false,
   onlineCheckedAt: 0,
   transportStatus: 'off',
   wallet: null,
-  receiving: false,
+  receiving: true,
   passport: null,
   nonces: [],
   balances: {},
@@ -114,7 +117,7 @@ const DEFAULTS: State = {
   ready: false,
 }
 
-const PERSIST: (keyof State)[] = ['me', 'settings', 'passport', 'nonces', 'balances', 'balancesAt', 'packets', 'log', 'receiving']
+const PERSIST: (keyof State)[] = ['me', 'onboarded', 'settings', 'passport', 'nonces', 'balances', 'balancesAt', 'packets', 'log', 'receiving']
 const KEY = 'redpocket:v1'
 
 let state: State = DEFAULTS
@@ -150,7 +153,8 @@ export function log(text: string) {
 
 const now = () => Math.floor(Date.now() / 1000)
 const randomId = () => Math.random().toString(36).slice(2, 10)
-const NAMES = ['Lan', 'Bao', 'Chi', 'Minh', 'Hoa', 'Tuan', 'Mai', 'Khoa']
+/** The name other phones see. Chosen at onboarding; a neutral fallback until then. */
+export const displayName = (s: State = state) => s.me.name || `Phone ${s.me.id.slice(0, 4).toUpperCase()}`
 
 // ---------------------------------------------------------------- lifecycle
 let transport: Transport | null = null
@@ -165,9 +169,16 @@ export async function boot() {
       state = { ...state, ...saved, settings: { ...DEFAULTS.settings, ...(saved.settings ?? {}) } }
     }
   } catch {}
-  if (!state.me.id) state = { ...state, me: { id: randomId(), name: NAMES[Math.floor(Math.random() * NAMES.length)] } }
-  set({ ready: true, peers: [] })
-  restartTransport()
+  if (!state.me.id) state = { ...state, me: { id: randomId(), name: '' } }
+  // The app may have been killed mid-submission: those envelopes go back to the queue.
+  const packets = Object.fromEntries(
+    Object.entries(state.packets).map(([id, r]) => [id, r.status === 'submitting' ? { ...r, status: 'carrying' as const } : r]),
+  )
+  set({ ready: true, peers: [], packets })
+  const queued = Object.values(packets).filter((r) => r.status === 'carrying').length
+  if (queued) log(`Restored ${queued} envelope${queued > 1 ? 's' : ''} from the queue`)
+  // A stranger sees the welcome first; radios (and their permission prompts) start once onboarding is done.
+  if (state.onboarded) restartTransport()
   checkOnline()
   timers.push(setInterval(checkOnline, 5000))
   timers.push(setInterval(() => state.online && refreshOnline().catch(() => {}), 60_000))
@@ -185,6 +196,7 @@ export function restartTransport() {
       transport = new NearbyTransport()
     } catch (e: any) {
       log(`Nearby unavailable: ${e?.message ?? e}`)
+      set({ transportStatus: 'needs:unsupported' })
     }
   }
   if (!transport) return
@@ -197,7 +209,7 @@ export function restartTransport() {
     for (const n of nbs) if (!prev.has(n.id)) onNewNeighbour(n.id)
   })
   transport.onFrame((f) => handleFrame(f).catch((e) => log(`frame error: ${e?.message ?? e}`)))
-  transport.start(state.me)
+  transport.start({ id: state.me.id, name: displayName() })
 }
 
 export function updateSettings(patch: Partial<State['settings']>) {
@@ -211,8 +223,20 @@ export function updateSettings(patch: Partial<State['settings']>) {
   }
 }
 export function rename(name: string) {
-  set((s) => ({ me: { ...s.me, name: name.trim().slice(0, 16) || s.me.name } }))
-  restartTransport()
+  const clean = name.replace(/[|]/g, '').trim().slice(0, 16)
+  if (!clean || clean === state.me.name) return
+  set((s) => ({ me: { ...s.me, name: clean } }))
+  if (state.onboarded) restartTransport()
+}
+export function setOnboarded(done: boolean) {
+  if (done === state.onboarded) return
+  set({ onboarded: done })
+  if (done) restartTransport()
+  else {
+    transport?.stop()
+    transport = null
+    set({ peers: [], transportStatus: 'off' })
+  }
 }
 export function setWallet(wallet: string | null) {
   if (wallet === state.wallet) return
@@ -243,7 +267,11 @@ async function checkOnline() {
   const was = state.online
   set({ online: ok, onlineCheckedAt: Date.now() })
   if (ok !== was) {
-    log(ok ? `Internet is back: Solana ${clusterLabel()} reachable` : `Offline: Solana ${clusterLabel()} unreachable`)
+    log(
+      ok
+        ? `Online: Solana ${clusterLabel()} reachable through the Red Pocket API`
+        : `Offline (no internet or Red Pocket API unreachable). You can still give and relay; envelopes settle later.`,
+    )
     sayHello()
     if (ok) {
       refreshOnline().catch(() => {})
@@ -468,12 +496,12 @@ export function handOver(
   const packet = makePacket({
     signedTx,
     priceSnapshot: built.mini,
-    from: { name: state.me.name, wallet: state.wallet ?? undefined },
+    from: { name: displayName(), wallet: state.wallet ?? undefined },
     to: { name: target.name, wallet: target.wallet },
     symbol: built.token.symbol,
     cluster: built.cluster,
   })
-  packet.hopPath = [{ peer: state.me.id, name: state.me.name, online: state.online, at: now() }]
+  packet.hopPath = [{ peer: state.me.id, name: displayName(), online: state.online, at: now() }]
   set((s) => ({
     nonces: s.nonces.map((n) => (n.account === built.nonce.account ? { ...n, state: 'used', giftId: packet.id } : n)),
     balances: {
@@ -506,7 +534,7 @@ export function acceptLink(p64: string) {
 function sayHello() {
   transport?.broadcast({
     t: 'hello',
-    name: state.me.name,
+    name: displayName(),
     wallet: state.receiving ? state.wallet : undefined,
     receiving: state.receiving && !!state.wallet,
     online: state.online,
@@ -532,6 +560,7 @@ function onNewNeighbour(peerId: string) {
       const route = r.receipt.route.map((h) => h.peer)
       const i = route.indexOf(state.me.id)
       if (i > 0 && route[i - 1] === peerId) sendReceipt(r.receipt, peerId)
+      receiptToReceiver(r.packet, r.receipt, peerId)
     }
   }
 }
@@ -545,8 +574,7 @@ function forward(id: string, to?: string[]) {
   for (const p of targets) {
     transport?.send(p, { t: 'packet', packet: r.packet })
     markForwarded(id, p)
-    const name = state.peers.find((x) => x.id === p)?.name ?? p
-    log(`Relayed ${id.slice(0, 6)}… to ${name}`)
+    log(`Relayed ${id.slice(0, 6)}… to a nearby phone`)
   }
 }
 
@@ -558,6 +586,7 @@ async function handleFrame(f: { from: string; fromName?: string; body: any }) {
         p.id === f.from ? { ...p, name: b.name ?? p.name, wallet: b.wallet, receiving: !!b.receiving, online: !!b.online, seen: Date.now() } : p,
       ),
     }))
+    for (const r of Object.values(state.packets)) if (r.receipt) receiptToReceiver(r.packet, r.receipt, f.from)
     return
   }
   if (b.t === 'packet') return void acceptPacket(b.packet as Packet, { id: f.from, name: f.fromName ?? f.from })
@@ -568,7 +597,7 @@ async function handleFrame(f: { from: string; fromName?: string; body: any }) {
 export function acceptPacket(incoming: Packet, from: { id: string; name: string }) {
   const v = verifyPacket(incoming)
   if (!v.ok) {
-    log(`Dropped packet from ${from.name}: ${v.errors[0]}`)
+    log(`Dropped an invalid packet: ${v.errors[0]}`)
     return { ok: false as const, error: v.errors[0] }
   }
   const packet: Packet = { ...incoming }
@@ -586,7 +615,7 @@ export function acceptPacket(incoming: Packet, from: { id: string; name: string 
     return { ok: true as const, id: packet.id, duplicate: true }
   }
   const isMine = !!state.wallet && paysOwner(v.gift!.transfer, state.wallet)
-  packet.hopPath = [...packet.hopPath, { peer: state.me.id, name: state.me.name, online: state.online, at: now() }]
+  packet.hopPath = [...packet.hopPath, { peer: state.me.id, name: displayName(), online: state.online, at: now() }]
   if (state.online && state.passport) {
     const mini = state.passport.signed.minis?.[packet.meta.symbol ?? '']
     const lv = mini ? verifyPassport(mini) : null
@@ -599,7 +628,7 @@ export function acceptPacket(incoming: Packet, from: { id: string; name: string 
       [packet.id]: { packet, role: isMine ? 'receiver' : 'relay', status: 'carrying', receivedFrom: from.id, forwardedTo: [], firstSeen: Date.now() },
     },
   }))
-  log(isMine ? `A red envelope for you from ${packet.meta.from?.name ?? 'someone'}!` : `Carrying ${packet.id.slice(0, 6)}… for ${packet.meta.to?.name ?? 'someone'}`)
+  log(isMine ? `A red envelope for you from ${packet.meta.from?.name ?? 'someone'}!` : `Carrying an envelope ${packet.id.slice(0, 6)}… for someone nearby`)
   if (state.online) submit(packet.id)
   else forward(packet.id)
   return { ok: true as const, id: packet.id, duplicate: false }
@@ -670,7 +699,7 @@ async function submit(id: string) {
       status,
       err: status === 'confirmed' ? undefined : err,
       route: state.packets[id].packet.hopPath.map((h) => ({ peer: h.peer, name: h.name, online: h.online })),
-      submittedBy: { peer: state.me.id, name: state.me.name },
+      submittedBy: { peer: state.me.id, name: displayName() },
       at: now(),
       valueAtTap: { usd: info.memo!.usd, rate: info.memo!.rate, fetchedAt: JSON.parse(r.packet.priceSnapshot.body).fetchedAt },
       valueAtSettlement: settleValue
@@ -704,7 +733,7 @@ function acceptReceipt(receipt: Receipt, from: string) {
     patchRecord(receipt.id, { receipt, status: receipt.status === 'confirmed' ? 'confirmed' : 'failed' })
     if (r.role === 'giver') {
       refreshNonces().catch(() => {})
-      log(receipt.status === 'confirmed' ? `Receipt: your gift to ${r.packet.meta.to?.name} landed (via ${receipt.submittedBy.name})` : `Receipt: gift failed (${receipt.err})`)
+      log(receipt.status === 'confirmed' ? `Receipt: your gift to ${r.packet.meta.to?.name} landed (settled by a nearby phone)` : `Receipt: gift failed (${receipt.err})`)
     } else if (from !== state.me.id) {
       log(`Receipt for ${receipt.id.slice(0, 6)}… passing back`)
     }
@@ -714,9 +743,19 @@ function acceptReceipt(receipt: Receipt, from: string) {
   if (i > 0) {
     const prev = route[i - 1]
     if (state.peers.some((p) => p.id === prev)) sendReceipt(receipt, prev)
-    else log(`Holding receipt until ${receipt.route[i - 1].name} is back in range`)
+    else log('Holding a receipt until the previous phone is back in range')
   }
+  if (r) receiptToReceiver(r.packet, receipt)
   if (state.online && r?.role === 'giver') refreshBalances().catch(() => {})
+}
+
+/** The receiver may not be on the route (the giver can hand a copy straight to an online phone): tell it too. */
+function receiptToReceiver(packet: Packet, receipt: Receipt, only?: string) {
+  if (receipt.status !== 'confirmed' || !packet.meta.to?.wallet || packet.meta.to.wallet === state.wallet) return
+  for (const p of state.peers) {
+    if (only && p.id !== only) continue
+    if (p.wallet === packet.meta.to.wallet && !receiptDelivered.has(`${receipt.id}:${p.id}`)) sendReceipt(receipt, p.id)
+  }
 }
 
 export function markOpened(id: string) {

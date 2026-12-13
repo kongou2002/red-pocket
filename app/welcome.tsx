@@ -1,0 +1,119 @@
+// First run: envelope art + two choices, then a name, free test money (devnet) and 3 offline envelopes.
+import React, { useState } from 'react'
+import { Text, TextInput, View } from 'react-native'
+import { router } from 'expo-router'
+import { FanEnvelopes } from '@/components/art'
+import { useKit } from '@/components/give-form'
+import { Btn, C, F, Page } from '@/components/rp'
+import { InstallWallet, useConnect } from '@/components/wallet-connect'
+import { rename, setOnboarded, useEngine } from '@/lib/engine'
+
+type Step = 'hero' | 'name' | 'fund' | 'kit'
+const sol = (l: number) => `${(l / 1e9).toFixed(l < 1e7 ? 4 : 3)} SOL`
+
+function Title({ children, sub }: { children: React.ReactNode; sub?: string }) {
+  return (
+    <View style={{ gap: 10 }}>
+      <Text style={{ fontFamily: F.xb, fontSize: 32, letterSpacing: -1, lineHeight: 34, color: C.text }}>{children}</Text>
+      {sub ? <Text style={{ fontFamily: F.r, fontSize: 16, color: C.muted }}>{sub}</Text> : null}
+    </View>
+  )
+}
+const Small = ({ children, color = C.muted }: { children: React.ReactNode; color?: string }) => (
+  <Text style={{ fontFamily: F.sb, fontSize: 12.5, color, textAlign: 'center' }}>{children}</Text>
+)
+
+export default function Welcome() {
+  const me = useEngine((s) => s.me)
+  const [step, setStep] = useState<Step>('hero')
+  const [tryFree, setTryFree] = useState(false)
+  const [name, setName] = useState(me.name)
+  const c = useConnect()
+  const kit = useKit()
+  const devnet = kit.cluster === 'devnet'
+  const finish = () => {
+    setOnboarded(true)
+    router.replace('/')
+  }
+  const connectThen = async (free: boolean) => {
+    setTryFree(free)
+    if (c.account || (await c.run())) setStep('name')
+  }
+  const afterName = () => {
+    rename(name)
+    setStep(devnet && (tryFree || kit.lamports < 5_000_000) ? 'fund' : 'kit')
+  }
+
+  if (step === 'hero') {
+    return (
+      <Page>
+        <View style={{ flex: 1, justifyContent: 'center', gap: 28 }}>
+          <FanEnvelopes />
+          <Title sub="Even with no internet.">{'Give money\nby tapping phones.'}</Title>
+        </View>
+        <View style={{ gap: 10 }}>
+          {c.noWallet ? <InstallWallet /> : null}
+          {c.err ? <Small color={C.link}>{c.err}</Small> : null}
+          <Btn title="Connect wallet" icon="account-balance-wallet" busy={c.busy && !tryFree} onPress={() => connectThen(false)} />
+          {devnet ? <Btn title="Try free with test money" kind="text" busy={c.busy && tryFree} onPress={() => connectThen(true)} /> : null}
+          <Small>Phantom · Solflare · Seeker wallet</Small>
+        </View>
+      </Page>
+    )
+  }
+
+  if (step === 'name') {
+    return (
+      <Page>
+        <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
+          <Title sub="Shown to phones nearby.">{'Your name'}</Title>
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            placeholder="Name"
+            placeholderTextColor={C.muted}
+            maxLength={16}
+            autoFocus
+            onSubmitEditing={() => name.trim() && afterName()}
+            style={{ fontFamily: F.b, fontSize: 28, color: C.text, backgroundColor: C.surface, borderRadius: 18, paddingHorizontal: 18, minHeight: 64 }}
+          />
+        </View>
+        <Btn title="Continue" disabled={!name.trim()} onPress={afterName} />
+      </Page>
+    )
+  }
+
+  if (step === 'fund') {
+    return (
+      <Page>
+        <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
+          <Title sub="Devnet test SOL and test USDC. Free, once a day.">{'Free test money'}</Title>
+          <Small>{kit.balancesAt ? `Wallet: ${sol(kit.lamports)}` : kit.online ? 'Checking wallet…' : 'Offline'}</Small>
+          {kit.err ? <Small color={C.link}>{kit.err}</Small> : null}
+        </View>
+        <View style={{ gap: 6 }}>
+          <Btn title="Get test money" icon="redeem" busy={kit.busy === 'fund'} disabled={!kit.online || !!kit.busy} onPress={async () => (await kit.run('fund')) && setStep('kit')} />
+          <Btn title={kit.lamports > 0 ? 'Continue' : 'Skip'} kind="text" onPress={() => setStep('kit')} />
+        </View>
+      </Page>
+    )
+  }
+
+  return (
+    <Page>
+      <View style={{ flex: 1, justifyContent: 'center', gap: 22 }}>
+        <Title sub="So you can give with no internet.">{'Ready 3\nenvelopes'}</Title>
+        {kit.cost ? <Small>{`Your wallet pays ${sol(kit.cost.totalLamports)} (rent refunded later). We never hold funds.`}</Small> : null}
+        {kit.err ? <Small color={C.link}>{kit.err}</Small> : null}
+      </View>
+      <View style={{ gap: 6 }}>
+        {kit.ready ? (
+          <Btn title="Start giving" icon="card-giftcard" onPress={finish} />
+        ) : (
+          <Btn title="Prepare envelopes" icon="bolt" busy={kit.busy === 'kit'} disabled={!kit.online || !!kit.busy || !kit.account} onPress={async () => (await kit.run('kit')) && finish()} />
+        )}
+        <Btn title="Only receiving? Skip" kind="text" onPress={finish} />
+      </View>
+    </Page>
+  )
+}

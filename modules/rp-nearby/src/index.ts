@@ -8,6 +8,7 @@ type Events = {
 
 type RpNearbyNative = {
   isAvailable(): boolean
+  radioState(): { bluetooth: boolean; location: boolean; wifi: boolean; sdk: number }
   start(name: string, serviceId: string): Promise<void>
   stop(): void
   send(endpointId: string, text: string): void

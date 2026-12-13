@@ -52,3 +52,7 @@ server/data/
 # native module build output
 modules/*/android/build/
 modules/*/android/.cxx/
+
+# video work: raw recordings and renders are large
+video/raw/
+video/out/

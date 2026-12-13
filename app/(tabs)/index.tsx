@@ -1,112 +1,122 @@
-import React, { useMemo, useState } from 'react'
-import { Pressable, View } from 'react-native'
+// Give: a huge amount, a keypad, one action ("Hold phones to give"). Everything else lives behind Details.
+import React from 'react'
+import { Pressable, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { useMobileWallet } from '@wallet-ui/react-native-web3js'
-import { GiftComposer, OfflineKit, useGiftDraft, useSignAndHand } from '@/components/give-form'
-import { Btn, C, Card, H, HopPath, Screen, T, short } from '@/components/rp'
-import { addressOf, readyNonce, useEngine } from '@/lib/engine'
+import * as Haptics from 'expo-haptics'
+import { useGiftDraft, useKit } from '@/components/give-form'
+import { Attribution, Big, C, Chip, F, Page, RoundIcon, TopBar, fmtAmount } from '@/components/rp'
+import { useConnect } from '@/components/wallet-connect'
+import { pressKey, setDraft } from '@/lib/draft'
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del']
+const PRESETS = [5, 10, 20, 50]
 
 export default function GiveScreen() {
-  const { account, connect } = useMobileWallet()
   const draft = useGiftDraft()
-  const peers = useEngine((s) => s.peers)
-  const packets = useEngine((s) => s.packets)
-  const sent = useMemo(() => Object.values(packets).filter((r) => r.role === 'giver').sort((a, b) => b.firstSeen - a.firstSeen), [packets])
-  const signAndHand = useSignAndHand()
-  const [busyPeer, setBusyPeer] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
-  const receivers = peers.filter((p) => p.receiving && p.wallet && p.wallet !== addressOf(account))
-  const canGive = !!account && draft.ok && !!readyNonce()
+  const kit = useKit()
+  const c = useConnect()
+  const usd = draft.usd
+  const other = draft.options.find((o: any) => o.entry.symbol !== draft.symbol)
+  const units = draft.chosen ? `${fmtAmount(draft.chosen.amount, 4)} ${draft.symbol}` : `- ${draft.symbol}`
 
-  const drop = async (peer: (typeof receivers)[number]) => {
-    setErr(null)
-    setBusyPeer(peer.id)
-    try {
-      const packet = await signAndHand(draft, { peerId: peer.id, name: peer.name, wallet: peer.wallet! })
-      router.push(`/envelope/${packet.id}`)
-    } catch (e: any) {
-      setErr(e?.message ?? String(e))
-    } finally {
-      setBusyPeer(null)
-    }
-  }
+  // The one thing in the way, if any, shown as a single short line above the button.
+  const blocker = !c.account
+    ? { text: 'Connect a wallet to give', fix: c.run }
+    : !kit.ready
+      ? { text: kit.busy === 'kit' ? 'Preparing envelopes…' : 'No offline envelopes yet · Prepare', fix: () => kit.run('kit') }
+      : !draft.passport
+        ? { text: 'Waiting for prices (needs internet once)', fix: undefined }
+        : usd <= 0
+          ? { text: 'Enter an amount', fix: undefined }
+          : draft.chosen && !draft.chosen.enough
+            ? other?.enough && other.check.ok
+              ? { text: `Not enough ${draft.symbol} · Use ${other.entry.symbol}`, fix: () => setDraft({ symbol: other.entry.symbol === 'USDC' ? 'USDC' : 'SOL' }) }
+              : { text: `Not enough ${draft.symbol}`, fix: () => router.push('/give-details') }
+            : draft.chosen && !draft.chosen.check.ok
+              ? { text: 'Too big to sell safely · Details', fix: () => router.push('/give-details') }
+              : null
 
   return (
-    <Screen title="Red Pocket" subtitle="Drop a red envelope to the phone next to you. No internet needed.">
-      {!account ? (
-        <Card tone="gold">
-          <H>Connect your wallet</H>
-          <T small>Red Pocket signs gifts with your own wallet through Mobile Wallet Adapter. Red Pocket never holds your funds.</T>
-          <Btn title="Connect wallet" icon="account-balance-wallet" onPress={() => connect().catch((e) => setErr(String(e?.message ?? e)))} />
-        </Card>
-      ) : null}
+    <Page style={{ paddingBottom: 12 }}>
+      <TopBar right={<RoundIcon icon="settings" label="Settings" onPress={() => router.push('/settings')} />} />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+        <Big>{`$${draft.usd || 0}`}</Big>
+        <Pressable
+          onPress={() => setDraft({ symbol: draft.symbol === 'SOL' ? 'USDC' : 'SOL' })}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 }}
+          accessibilityLabel="Switch between SOL and USDC"
+        >
+          <Text style={{ fontFamily: F.sb, fontSize: 14, color: C.muted }}>{units}</Text>
+          <MaterialIcons name="swap-vert" size={16} color={C.muted} />
+        </Pressable>
+        <Pressable onPress={() => router.push('/give-details')} hitSlop={8} style={{ minHeight: 32, justifyContent: 'center' }}>
+          <Attribution fetchedAt={draft.passportState?.fetchedAt} />
+        </Pressable>
+      </View>
 
-      <OfflineKit />
-      <GiftComposer draft={draft} />
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+        {PRESETS.map((v) => (
+          <Chip key={v} label={`$${v}`} active={String(v) === String(draft.usd)} onPress={() => setDraft({ digits: String(v) })} style={{ flex: 1 }} />
+        ))}
+      </View>
 
-      <Card tone="red">
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <MaterialIcons name="wifi-tethering" size={26} color={C.gold} />
-          <H style={{ color: '#fff', flex: 1 }}>Drop nearby</H>
-        </View>
-        <T small style={{ color: C.goldSoft }}>
-          Phones in Receive mode appear here. Tap one: your wallet signs the gift (sign only), and the signed envelope goes straight to
-          that phone. Whoever reaches the internet first settles it.
-        </T>
-        {receivers.length === 0 ? (
-          <T style={{ color: '#fff' }}>Looking for phones in Receive mode…</T>
-        ) : (
-          receivers.map((p) => (
-            <Pressable
-              key={p.id}
-              disabled={!canGive || !!busyPeer}
-              onPress={() => drop(p)}
-              style={({ pressed }) => ({
-                backgroundColor: pressed ? C.goldSoft : '#fff',
-                borderRadius: 14,
-                padding: 14,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                opacity: canGive ? 1 : 0.5,
-              })}
-            >
-              <MaterialIcons name="smartphone" size={28} color={C.red} />
-              <View style={{ flex: 1 }}>
-                <T bold>{p.name}</T>
-                <T small muted>
-                  {short(p.wallet, 5)} · {p.online ? 'online' : 'offline'}
-                </T>
-              </View>
-              <T bold style={{ color: C.red }}>{busyPeer === p.id ? 'Signing…' : 'Drop'}</T>
-            </Pressable>
-          ))
-        )}
-        {!canGive && account ? (
-          <T small style={{ color: C.goldSoft }}>
-            {!readyNonce() ? 'Prepare the offline kit first.' : !draft.ok ? 'Pick a giftable token you hold enough of.' : ''}
-          </T>
-        ) : null}
-        {err ? <T small style={{ color: '#fff', fontWeight: '700' }}>{err}</T> : null}
-      </Card>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}>
+        {KEYS.map((k) => (
+          <Pressable
+            key={k}
+            accessibilityLabel={k === 'del' ? 'Delete' : k}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {})
+              pressKey(k)
+            }}
+            style={({ pressed }) => ({ width: '33.33%', height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: pressed ? C.surface : 'transparent' })}
+          >
+            {k === 'del' ? (
+              <MaterialIcons name="backspace" size={22} color={C.text} />
+            ) : (
+              <Text style={{ fontFamily: F.m, fontSize: 26, color: C.text }}>{k}</Text>
+            )}
+          </Pressable>
+        ))}
+      </View>
 
-      <Btn title="Scan a receive code (QR)" kind="ghost" icon="qr-code-scanner" onPress={() => router.push('/scan')} />
+      {/* Fixed height so the keypad never jumps when the hint comes and goes. */}
+      <Pressable onPress={blocker?.fix} disabled={!blocker?.fix} style={{ height: 34, justifyContent: 'center', marginBottom: 4 }}>
+        <Text style={{ fontFamily: F.sb, fontSize: 13, color: C.gold, textAlign: 'center' }}>{blocker?.text ?? ''}</Text>
+      </Pressable>
+      {kit.err ? <Text style={{ fontFamily: F.sb, fontSize: 12.5, color: C.link, textAlign: 'center', marginBottom: 6 }}>{kit.err}</Text> : null}
 
-      {sent.length ? (
-        <Card>
-          <H>Sent envelopes</H>
-          {sent.map((r) => (
-            <Pressable key={r.packet.id} onPress={() => router.push(`/envelope/${r.packet.id}`)} style={{ gap: 6, paddingVertical: 6 }}>
-              <T bold>
-                To {r.packet.meta.to?.name} · {r.packet.meta.symbol} ·{' '}
-                <T bold style={{ color: r.status === 'confirmed' ? C.green : r.status === 'failed' ? C.red : C.amber }}>{r.status}</T>
-              </T>
-              <HopPath hops={r.receipt?.route ?? r.packet.hopPath} receipt={r.receipt} pending />
-            </Pressable>
-          ))}
-        </Card>
-      ) : null}
-    </Screen>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Pressable
+          disabled={!!blocker}
+          onPress={() => router.push('/nearby')}
+          style={({ pressed }) => ({
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            backgroundColor: pressed ? C.redPressed : C.red,
+            borderRadius: 18,
+            padding: 6,
+            paddingRight: 18,
+            minHeight: 60,
+            opacity: blocker ? 0.45 : 1,
+          })}
+        >
+          <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: C.redPressed, alignItems: 'center', justifyContent: 'center' }}>
+            <MaterialIcons name="keyboard-double-arrow-right" size={26} color={C.white} />
+          </View>
+          <Text style={{ fontFamily: F.b, fontSize: 17, color: C.white }}>Hold phones to give</Text>
+        </Pressable>
+        <Pressable
+          accessibilityLabel="Scan a receive code"
+          onPress={() => router.push('/scan')}
+          style={({ pressed }) => ({ width: 60, height: 60, borderRadius: 18, backgroundColor: pressed ? C.surface2 : C.surface, alignItems: 'center', justifyContent: 'center' })}
+        >
+          <MaterialIcons name="qr-code-scanner" size={24} color={C.text} />
+        </Pressable>
+      </View>
+    </Page>
   )
 }

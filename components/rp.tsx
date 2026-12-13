@@ -1,22 +1,45 @@
-// Red Pocket UI kit: Lunar New Year red and gold, big touch targets, honest status labels.
+// Red Pocket UI kit: dark and bold, one primary action per screen, little text. Inter 400-800, radii 18/22/999.
 import { MaterialIcons } from '@expo/vector-icons'
+import { router } from 'expo-router'
 import React, { PropsWithChildren, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import Svg, { Circle, Path, Rect } from 'react-native-svg'
+import { radioIssueOf } from '@/lib/transport-nearby'
 import { useEngine, type Hop, type Receipt } from '@/lib/engine'
 
 export const C = {
-  red: '#B3121F',
-  redDark: '#7E0A14',
+  bg: '#0E0B0C',
+  surface: '#1B1416',
+  surface2: '#241B1D',
+  line: '#3A2D30',
+  text: '#F7F2F0',
+  muted: '#9C8E8A',
+  red: '#E5363B',
+  redPressed: '#B5232A',
+  redDeep: '#7A1C20',
+  flap: '#C92A30',
   gold: '#F2C14E',
-  goldSoft: '#FCE9B6',
-  paper: '#FFF8EE',
-  ink: '#2A1A12',
-  muted: '#8A7466',
-  line: '#EADCCB',
-  green: '#1E8E4E',
-  amber: '#C77700',
+  success: '#2BB85C',
+  successSoft: '#7FD49A',
+  link: '#FF5A5F',
   white: '#FFFFFF',
+  // older names kept for the detail screens
+  redDark: '#B5232A',
+  goldSoft: '#F2C14E',
+  paper: '#0E0B0C',
+  ink: '#F7F2F0',
+  green: '#2BB85C',
+  amber: '#F2C14E',
+}
+
+/** Inter is embedded at build time (expo-font plugin); Android needs one family per weight. */
+export const F = {
+  r: 'Inter_400Regular',
+  m: 'Inter_500Medium',
+  sb: 'Inter_600SemiBold',
+  b: 'Inter_700Bold',
+  xb: 'Inter_800ExtraBold',
 }
 
 export function fmtUsd(v: number | null | undefined) {
@@ -38,6 +61,7 @@ export function ago(unixSec: number) {
 export function short(s?: string | null, n = 4) {
   return s ? `${s.slice(0, n)}…${s.slice(-n)}` : ''
 }
+export const initial = (name?: string | null) => (name || '?').trim().charAt(0).toUpperCase() || '?'
 
 /** Re-render every few seconds so "x min ago" labels stay true. */
 export function useTick(ms = 5000) {
@@ -48,47 +72,98 @@ export function useTick(ms = 5000) {
   }, [ms])
 }
 
-export function Screen({ title, subtitle, children, right }: PropsWithChildren<{ title: string; subtitle?: string; right?: React.ReactNode }>) {
+export function Logo({ size = 26, inverted }: { size?: number; inverted?: boolean }) {
   return (
-    <View style={{ flex: 1, backgroundColor: C.paper }}>
-      <View style={{ backgroundColor: C.red }}>
-        <SafeAreaView edges={['top']}>
-          <View style={s.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.title}>{title}</Text>
-              {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
-            </View>
-            {right}
-          </View>
-          <StatusStrip />
-        </SafeAreaView>
+    <Svg width={size} height={size} viewBox="0 0 28 28">
+      <Rect x={5} y={2} width={18} height={24} rx={5} fill={inverted ? C.white : C.red} />
+      <Path d="M5 10 L14 16 L23 10" fill="none" stroke={inverted ? C.red : C.bg} strokeWidth={2} />
+      <Circle cx={14} cy={16} r={3} fill={C.gold} />
+    </Svg>
+  )
+}
+
+/** "Offline · 2 near": connectivity + radio in one chip. Turns red when the radio needs the user. */
+export function StatusChip() {
+  const online = useEngine((st) => st.online)
+  const peers = useEngine((st) => st.peers.length)
+  const transport = useEngine((st) => st.settings.transport)
+  const tStatus = useEngine((st) => st.transportStatus)
+  const cluster = useEngine((st) => st.settings.cluster)
+  const issue = transport === 'nearby' ? radioIssueOf(tStatus) : null
+  const dot = issue ? C.red : online ? C.success : C.gold
+  const text = issue
+    ? issue === 'bluetooth-off'
+      ? 'Bluetooth off'
+      : issue === 'location-off'
+        ? 'Location off'
+        : issue === 'unsupported'
+          ? 'No radio'
+          : 'Allow nearby'
+    : `${online ? 'Online' : 'Offline'} · ${peers} near`
+  return (
+    <Pressable onPress={() => router.push('/mesh')} hitSlop={8} style={s.chipStatus}>
+      <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: dot }} />
+      <Text style={s.chipStatusText}>
+        {text}
+        {cluster === 'devnet' ? ' · devnet' : ''}
+      </Text>
+    </Pressable>
+  )
+}
+
+export function RoundIcon({ icon, onPress, label }: { icon: keyof typeof MaterialIcons.glyphMap; onPress: () => void; label: string }) {
+  return (
+    <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={6} style={({ pressed }) => [s.round, pressed && { backgroundColor: C.surface2 }]}>
+      <MaterialIcons name={icon} size={20} color={C.text} />
+    </Pressable>
+  )
+}
+
+/** Top bar used by the main screens: logo left, status chip, optional right action. */
+export function TopBar({ right }: { right?: React.ReactNode }) {
+  return (
+    <View style={s.topbar}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Logo />
+        <Text style={s.brand}>Red Pocket</Text>
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }} keyboardShouldPersistTaps="handled">
-        {children}
-      </ScrollView>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <StatusChip />
+        {right}
+      </View>
     </View>
   )
 }
 
-/** Always-visible truth about connectivity and transport. */
-export function StatusStrip() {
-  const online = useEngine((st) => st.online)
-  const transport = useEngine((st) => st.settings.transport)
-  const tStatus = useEngine((st) => st.transportStatus)
-  const peers = useEngine((st) => st.peers.length)
-  const name = useEngine((st) => st.me.name)
-  const cluster = useEngine((st) => st.settings.cluster)
+/** Plain dark page: SafeArea + padding. `scroll` for long detail screens. */
+export function Page({ children, scroll, style }: PropsWithChildren<{ scroll?: boolean; style?: ViewStyle }>) {
   return (
-    <View style={s.strip}>
-      <Pill color={cluster === 'mainnet-beta' ? '#0B7A3B' : '#5B3FA0'} text={cluster === 'mainnet-beta' ? 'Mainnet' : 'Devnet'} icon="public" />
-      <Pill color={online ? C.green : C.amber} text={online ? 'Online' : 'Offline'} icon={online ? 'cloud-done' : 'cloud-off'} />
-      <Pill
-        color={transport === 'sim' ? '#5B3FA0' : C.redDark}
-        text={transport === 'sim' ? `Simulated radio · ${tStatus} · ${peers} near` : transport === 'nearby' ? `Nearby · ${tStatus} · ${peers} near` : 'Radio off'}
-        icon={transport === 'sim' ? 'settings-input-antenna' : 'bluetooth'}
-      />
-      <Pill color={C.redDark} text={name} icon="smartphone" />
-    </View>
+    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: C.bg }}>
+      {scroll ? (
+        <ScrollView contentContainerStyle={[{ padding: 20, paddingBottom: 40, gap: 14 }, style]} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[{ flex: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }, style]}>{children}</View>
+      )}
+    </SafeAreaView>
+  )
+}
+
+/** Secondary screens (details, settings, history): back button + title, scrolling content. */
+export function Screen({ title, subtitle, children, right, back = true }: PropsWithChildren<{ title: string; subtitle?: string; right?: React.ReactNode; back?: boolean }>) {
+  return (
+    <Page scroll>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+        {back && router.canGoBack() ? <RoundIcon icon="arrow-back" label="Back" onPress={() => router.back()} /> : null}
+        <View style={{ flex: 1 }}>
+          <Text style={s.title}>{title}</Text>
+          {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
+        </View>
+        {right}
+      </View>
+      {children}
+    </Page>
   )
 }
 
@@ -105,14 +180,7 @@ export function Pill({ text, color, icon }: { text: string; color: string; icon?
 
 export function Card({ children, style, tone }: PropsWithChildren<{ style?: ViewStyle; tone?: 'gold' | 'red' }>) {
   return (
-    <View
-      style={[
-        s.card,
-        tone === 'gold' && { backgroundColor: C.goldSoft, borderColor: C.gold },
-        tone === 'red' && { backgroundColor: C.red, borderColor: C.redDark },
-        style,
-      ]}
-    >
+    <View style={[s.card, tone === 'gold' && { borderWidth: 1, borderColor: C.gold }, tone === 'red' && { backgroundColor: C.redDeep }, style]}>
       {children}
     </View>
   )
@@ -122,7 +190,11 @@ export function H({ children, style }: PropsWithChildren<{ style?: TextStyle }>)
   return <Text style={[s.h, style]}>{children}</Text>
 }
 export function T({ children, style, muted, small, bold }: PropsWithChildren<{ style?: TextStyle; muted?: boolean; small?: boolean; bold?: boolean }>) {
-  return <Text style={[s.t, muted && { color: C.muted }, small && { fontSize: 12.5 }, bold && { fontWeight: '700' }, style]}>{children}</Text>
+  return <Text style={[s.t, muted && { color: C.muted }, small && { fontSize: 13, lineHeight: 18 }, bold && { fontFamily: F.b }, style]}>{children}</Text>
+}
+/** The huge centered number. */
+export function Big({ children, size = 72, style }: PropsWithChildren<{ size?: number; style?: TextStyle }>) {
+  return <Text style={[{ fontFamily: F.xb, fontSize: size, letterSpacing: -size / 24, lineHeight: size * 1.08, color: C.text, textAlign: 'center' }, style]}>{children}</Text>
 }
 
 export function Btn({
@@ -133,47 +205,51 @@ export function Btn({
   busy,
   disabled,
   big,
+  style,
 }: {
   title: string
   onPress: () => void
-  kind?: 'primary' | 'gold' | 'ghost'
+  kind?: 'primary' | 'gold' | 'ghost' | 'secondary' | 'text'
   icon?: keyof typeof MaterialIcons.glyphMap
   busy?: boolean
   disabled?: boolean
   big?: boolean
+  style?: ViewStyle
 }) {
-  const bg = kind === 'primary' ? C.red : kind === 'gold' ? C.gold : 'transparent'
-  const fg = kind === 'primary' ? '#fff' : kind === 'gold' ? C.ink : C.red
+  const bg = kind === 'primary' ? C.red : kind === 'gold' ? C.gold : kind === 'secondary' || kind === 'ghost' ? C.surface : 'transparent'
+  const fg = kind === 'primary' ? C.white : kind === 'gold' ? C.bg : C.text
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || busy}
+      accessibilityRole="button"
       style={({ pressed }) => [
         s.btn,
-        { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
-        kind === 'ghost' && { borderWidth: 1.5, borderColor: C.red },
-        big && { paddingVertical: 18 },
+        { backgroundColor: pressed ? (kind === 'primary' ? C.redPressed : C.surface2) : bg, opacity: disabled ? 0.4 : 1 },
+        kind === 'text' && { minHeight: 48 },
+        big && { minHeight: 60 },
+        style,
       ]}
     >
-      {busy ? <ActivityIndicator color={fg} /> : icon ? <MaterialIcons name={icon} size={big ? 26 : 20} color={fg} /> : null}
-      <Text style={[s.btnText, { color: fg }, big && { fontSize: 19 }]}>{title}</Text>
+      {busy ? <ActivityIndicator color={fg} /> : icon ? <MaterialIcons name={icon} size={20} color={fg} /> : null}
+      <Text style={[s.btnText, { color: fg }, kind === 'text' && { fontFamily: F.sb, fontSize: 14 }, big && { fontSize: 17 }]}>{title}</Text>
     </Pressable>
   )
 }
 
-export function Chip({ label, active, onPress, sub }: { label: string; active?: boolean; onPress: () => void; sub?: string }) {
+export function Chip({ label, active, onPress, sub, style }: { label: string; active?: boolean; onPress: () => void; sub?: string; style?: ViewStyle }) {
   return (
-    <Pressable onPress={onPress} style={[s.chip, active && { backgroundColor: C.red, borderColor: C.red }]}>
-      <Text style={[s.chipText, active && { color: '#fff' }]}>{label}</Text>
-      {sub ? <Text style={[s.chipSub, active && { color: C.goldSoft }]}>{sub}</Text> : null}
+    <Pressable onPress={onPress} style={[s.chip, active && { backgroundColor: C.text }, style]}>
+      <Text style={[s.chipText, active && { color: C.bg }]}>{label}</Text>
+      {sub ? <Text style={[s.chipSub, active && { color: C.surface2 }]}>{sub}</Text> : null}
     </Pressable>
   )
 }
 
 export function Check({ pass, label, detail }: { pass: boolean; label: string; detail?: string }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
-      <MaterialIcons name={pass ? 'check-circle' : 'cancel'} size={18} color={pass ? C.green : C.red} style={{ marginTop: 1 }} />
+    <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+      <MaterialIcons name={pass ? 'check-circle' : 'cancel'} size={18} color={pass ? C.successSoft : C.link} style={{ marginTop: 1 }} />
       <View style={{ flex: 1 }}>
         <T bold small>
           {label}
@@ -184,69 +260,56 @@ export function Check({ pass, label, detail }: { pass: boolean; label: string; d
   )
 }
 
-/** "Data by CoinGecko API" + snapshot age and where the prices came from. */
+/** "Data by CoinGecko API" + snapshot age: required attribution on every screen with prices. */
 export function Attribution({ fetchedAt, via }: { fetchedAt?: number | null; via?: string | null }) {
   useTick()
   return (
-    <View style={s.attr}>
-      <MaterialIcons name="insights" size={14} color={C.muted} />
-      <Text style={s.attrText}>
-        Data by CoinGecko API{fetchedAt ? ` · rate from ${ago(fetchedAt)}` : ''}
-        {via ? ` · received via mesh from ${via}` : ''}
+    <Text style={s.attrText}>
+      Data by CoinGecko API{fetchedAt ? ` · ${ago(fetchedAt)}` : ''}
+      {via ? ` · via ${via}` : ''}
+    </Text>
+  )
+}
+
+/** Anonymous route for detail screens: one dot per phone (no names, privacy), then Solana. */
+export function HopPath({ hops, receipt, pending }: { hops: Pick<Hop, 'peer' | 'name' | 'online'>[]; receipt?: Receipt; pending?: boolean }) {
+  const confirmed = receipt?.status === 'confirmed'
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+      {hops.map((h, i) => (
+        <React.Fragment key={i}>
+          {i > 0 ? <View style={{ width: 10, height: 2, backgroundColor: C.line }} /> : null}
+          <View style={{ width: 10, height: 10, borderRadius: 999, backgroundColor: confirmed ? C.success : C.red }} />
+        </React.Fragment>
+      ))}
+      <View style={{ width: 10, height: 2, backgroundColor: C.line }} />
+      <Text style={[s.hopState, { color: confirmed ? C.successSoft : receipt ? C.link : C.muted }]}>
+        Solana {confirmed ? `· slot ${receipt?.slot}` : receipt ? '· failed' : pending ? '· waiting' : ''}
       </Text>
     </View>
   )
 }
 
-/** Giver → Bao (offline) → Chi (online) → Solana → back */
-export function HopPath({ hops, receipt, pending }: { hops: Pick<Hop, 'peer' | 'name' | 'online'>[]; receipt?: Receipt; pending?: boolean }) {
-  const confirmed = receipt?.status === 'confirmed'
-  return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-      {hops.map((h, i) => (
-        <React.Fragment key={`${h.peer}-${i}`}>
-          {i > 0 ? <MaterialIcons name="arrow-forward" size={14} color={C.muted} /> : null}
-          <View style={[s.hop, { borderColor: h.online ? C.green : C.amber }]}>
-            <Text style={s.hopName}>{h.name}</Text>
-            <Text style={[s.hopState, { color: h.online ? C.green : C.amber }]}>{h.online ? 'online' : 'offline'}</Text>
-          </View>
-        </React.Fragment>
-      ))}
-      <MaterialIcons name="arrow-forward" size={14} color={C.muted} />
-      <View style={[s.hop, { borderColor: confirmed ? C.green : receipt ? C.red : C.line, backgroundColor: confirmed ? '#E7F6EC' : '#fff' }]}>
-        <Text style={s.hopName}>Solana</Text>
-        <Text style={[s.hopState, { color: confirmed ? C.green : receipt ? C.red : C.muted }]}>
-          {confirmed ? `slot ${receipt?.slot}` : receipt ? 'failed' : pending ? 'waiting' : '…'}
-        </Text>
-      </View>
-      {receipt ? (
-        <>
-          <MaterialIcons name="undo" size={14} color={C.green} />
-          <Text style={{ color: C.green, fontWeight: '700', fontSize: 12 }}>receipt back via {receipt.route.slice(0, -1).reverse().map((r) => r.name).join(' → ') || 'direct'}</Text>
-        </>
-      ) : null}
-    </View>
-  )
-}
-
 const s = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
-  title: { color: '#fff', fontSize: 26, fontWeight: '800', letterSpacing: 0.3 },
-  subtitle: { color: C.goldSoft, fontSize: 13.5, marginTop: 2 },
-  strip: { flexDirection: 'row', gap: 6, paddingHorizontal: 16, paddingBottom: 12, flexWrap: 'wrap' },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 },
-  pillText: { color: '#fff', fontSize: 11.5, fontWeight: '700' },
-  card: { backgroundColor: '#fff', borderRadius: 18, padding: 16, borderWidth: 1, borderColor: C.line, gap: 10 },
-  h: { fontSize: 17, fontWeight: '800', color: C.ink },
-  t: { fontSize: 14.5, color: C.ink, lineHeight: 20 },
-  btn: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingVertical: 13, paddingHorizontal: 18, borderRadius: 14 },
-  btnText: { fontSize: 16, fontWeight: '800' },
-  chip: { borderWidth: 1.5, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#fff', alignItems: 'center' },
-  chipText: { fontWeight: '800', color: C.ink, fontSize: 14 },
-  chipSub: { fontSize: 11, color: C.muted, marginTop: 1 },
-  attr: { flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
-  attrText: { color: C.muted, fontSize: 12, textAlign: 'center' },
-  hop: { borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: '#fff', alignItems: 'center' },
-  hopName: { fontWeight: '800', fontSize: 12.5, color: C.ink },
-  hopState: { fontSize: 10.5, fontWeight: '700' },
+  topbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
+  brand: { fontFamily: F.xb, fontSize: 17, letterSpacing: -0.3, color: C.text },
+  chipStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.surface, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, minHeight: 32 },
+  chipStatusText: { fontFamily: F.sb, fontSize: 12, color: C.muted },
+  round: { width: 44, height: 44, borderRadius: 999, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' },
+  title: { fontFamily: F.xb, fontSize: 24, letterSpacing: -0.5, color: C.text },
+  subtitle: { fontFamily: F.r, fontSize: 13, color: C.muted, marginTop: 2 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  pillText: { color: '#fff', fontSize: 11.5, fontFamily: F.b },
+  card: { backgroundColor: C.surface, borderRadius: 22, padding: 18, gap: 12 },
+  h: { fontFamily: F.b, fontSize: 16, color: C.text },
+  t: { fontFamily: F.r, fontSize: 15, color: C.text, lineHeight: 21 },
+  btn: { flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', minHeight: 56, paddingHorizontal: 18, borderRadius: 18 },
+  btnText: { fontFamily: F.b, fontSize: 16 },
+  chip: { borderRadius: 12, minHeight: 40, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: C.surface, alignItems: 'center' },
+  chipText: { fontFamily: F.b, color: C.text, fontSize: 14 },
+  chipSub: { fontFamily: F.r, fontSize: 11, color: C.muted, marginTop: 1 },
+  attrText: { fontFamily: F.sb, color: C.muted, fontSize: 11.5, textAlign: 'center' },
+  hop: { borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, alignItems: 'center' },
+  hopName: { fontFamily: F.b, fontSize: 12.5, color: C.text },
+  hopState: { fontFamily: F.sb, fontSize: 10.5 },
 })

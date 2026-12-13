@@ -1,27 +1,53 @@
 // REAL radio: Google Nearby Connections (Bluetooth / BLE / Wi-Fi, P2P_CLUSTER) via the local rp-nearby module.
-// Needs physical Android phones with Google Play services; emulators have no usable Bluetooth radio.
-import { PermissionsAndroid, Platform, type Permission } from 'react-native'
+// Works on Android phones with Google Play services (and between emulators over their virtual Bluetooth).
+import { Linking, PermissionsAndroid, Platform, type Permission } from 'react-native'
 import { RpNearby } from '@/modules/rp-nearby/src'
 import type { Frame, Neighbour, Transport } from './transport'
 
 const SERVICE_ID = 'app.redpocket.mesh'
 
-async function askPermissions(): Promise<string[]> {
-  if (Platform.OS !== 'android') return ['Nearby Connections is Android only']
-  const v = Number(Platform.Version)
-  const P = PermissionsAndroid.PERMISSIONS
-  const wanted: string[] =
-    v >= 33
-      ? [P.BLUETOOTH_SCAN, P.BLUETOOTH_ADVERTISE, P.BLUETOOTH_CONNECT, P.NEARBY_WIFI_DEVICES]
-      : v >= 31
-        ? [P.BLUETOOTH_SCAN, P.BLUETOOTH_ADVERTISE, P.BLUETOOTH_CONNECT, P.ACCESS_FINE_LOCATION]
-        : [P.ACCESS_FINE_LOCATION]
-  const res = await PermissionsAndroid.requestMultiple(wanted.filter(Boolean) as Permission[])
-  return Object.entries(res)
-    .filter(([, r]) => r !== PermissionsAndroid.RESULTS.GRANTED)
-    .map(([p]) => p.replace('android.permission.', ''))
+/** Problems the user can fix, surfaced by the UI with a button. Anything else is a transient radio status. */
+export type RadioIssue = 'permission' | 'permission-blocked' | 'bluetooth-off' | 'location-off' | 'unsupported'
+export const RADIO_ISSUE_PREFIX = 'needs:'
+
+export function radioIssueOf(status: string): RadioIssue | null {
+  return status.startsWith(RADIO_ISSUE_PREFIX) ? (status.slice(RADIO_ISSUE_PREFIX.length).split(' ')[0] as RadioIssue) : null
 }
 
+/** Opens the system screen that fixes an issue. */
+export async function fixRadioIssue(issue: RadioIssue) {
+  try {
+    if (issue === 'permission-blocked') return await Linking.openSettings()
+    if (issue === 'bluetooth-off') return await Linking.sendIntent('android.bluetooth.adapter.action.REQUEST_ENABLE')
+    if (issue === 'location-off') return await Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS')
+  } catch {
+    if (issue === 'bluetooth-off') return Linking.sendIntent('android.settings.BLUETOOTH_SETTINGS').catch(() => Linking.openSettings())
+    return Linking.openSettings()
+  }
+}
+
+/** Runtime permissions Nearby Connections needs, per Android version (12 = API 31/32, 13+ = API 33+). */
+function wantedPermissions(sdk: number): string[] {
+  const P = PermissionsAndroid.PERMISSIONS
+  if (sdk >= 33) return [P.BLUETOOTH_SCAN, P.BLUETOOTH_ADVERTISE, P.BLUETOOTH_CONNECT, P.NEARBY_WIFI_DEVICES]
+  if (sdk >= 31) return [P.BLUETOOTH_SCAN, P.BLUETOOTH_ADVERTISE, P.BLUETOOTH_CONNECT, P.ACCESS_FINE_LOCATION]
+  return [P.ACCESS_FINE_LOCATION]
+}
+
+async function askPermissions(): Promise<{ missing: string[]; blocked: boolean }> {
+  const wanted = wantedPermissions(Number(Platform.Version)).filter(Boolean) as Permission[]
+  const res = await PermissionsAndroid.requestMultiple(wanted)
+  const bad = Object.entries(res).filter(([, r]) => r !== PermissionsAndroid.RESULTS.GRANTED)
+  return {
+    missing: bad.map(([p]) => p.replace('android.permission.', '')),
+    blocked: bad.some(([, r]) => r === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN),
+  }
+}
+
+/**
+ * Endpoint names carry "<display name>|<app id>" so every phone knows a peer's stable app id (used in hop paths and
+ * to route receipts back), whatever endpoint id the radio assigned this time.
+ */
 export class NearbyTransport implements Transport {
   readonly label = 'Nearby Connections (Bluetooth / Wi-Fi)'
   readonly simulated = false
@@ -30,43 +56,112 @@ export class NearbyTransport implements Transport {
   private nbCb: (p: Neighbour[]) => void = () => {}
   private statusCb: (s: string) => void = () => {}
   private stopped = false
+  private me: { id: string; name: string } | null = null
+  private toEndpoint = new Map<string, string>() // app id -> endpoint id
+  private toApp = new Map<string, Neighbour>() // endpoint id -> neighbour (app id + name)
+  private retry: ReturnType<typeof setTimeout> | null = null
+  private backoff = 3000
+  private prompted = false
+  private blocked = false
 
   constructor() {
-    if (!RpNearby || !RpNearby.isAvailable()) throw new Error('Nearby Connections module is not in this build')
+    if (Platform.OS !== 'android' || !RpNearby || !RpNearby.isAvailable()) throw new Error('Nearby Connections is not available on this device')
   }
 
   start(me: { id: string; name: string }) {
+    this.me = me
     this.stopped = false
     const n = RpNearby!
     this.subs.push(
-      n.addListener('onStatus', (e) => !this.stopped && this.statusCb(e.status)),
-      n.addListener('onNeighbours', (e) => !this.stopped && this.nbCb(e.peers ?? [])),
+      n.addListener('onStatus', (e) => {
+        if (this.stopped) return
+        this.statusCb(e.status)
+        if (/failed/.test(e.status) && !/connect to/.test(e.status)) this.scheduleRestart()
+      }),
+      n.addListener('onNeighbours', (e) => {
+        if (this.stopped) return
+        this.toEndpoint.clear()
+        this.toApp.clear()
+        for (const p of e.peers ?? []) {
+          const [name, appId] = String(p.name).split('|')
+          const nb = { id: appId || p.id, name: name || 'Phone' }
+          this.toEndpoint.set(nb.id, p.id)
+          this.toApp.set(p.id, nb)
+        }
+        this.nbCb([...this.toApp.values()])
+      }),
       n.addListener('onPayload', (e) => {
         if (this.stopped) return
         try {
-          this.frameCb({ from: e.from, fromName: e.fromName, body: JSON.parse(e.text) })
+          const nb = this.toApp.get(e.from)
+          this.frameCb({ from: nb?.id ?? e.from, fromName: nb?.name ?? String(e.fromName).split('|')[0], body: JSON.parse(e.text) })
         } catch {}
       }),
     )
-    this.statusCb('asking permission')
-    askPermissions()
-      .then((missing) => {
+    this.attempt()
+  }
+
+  /** Check permissions and radios, then start advertising + discovery. Re-checks until the user fixes the issue. */
+  private async attempt() {
+    if (this.stopped || !this.me) return
+    try {
+      this.statusCb('checking radios')
+      const wanted = wantedPermissions(Number(Platform.Version)).filter(Boolean) as Permission[]
+      const have = await Promise.all(wanted.map((p) => PermissionsAndroid.check(p)))
+      if (!have.every(Boolean)) {
+        // Ask once per start; afterwards poll quietly so granting it in system settings is picked up.
+        const perm = this.prompted ? null : await askPermissions()
+        this.prompted = true
+        if (perm) this.blocked = perm.blocked
         if (this.stopped) return
-        if (missing.length) return this.statusCb(`permission needed: ${missing.join(', ')}`)
-        return n.start(me.name, SERVICE_ID)
-      })
-      .catch((e) => this.statusCb(`nearby error: ${e?.message ?? e}`))
+        if (!perm || perm.missing.length) {
+          const missing = perm?.missing ?? wanted.filter((_, i) => !have[i]).map((p) => p.replace('android.permission.', ''))
+          this.statusCb(`${RADIO_ISSUE_PREFIX}${this.blocked ? 'permission-blocked' : 'permission'} ${missing.join(', ')}`)
+          return this.scheduleRestart(5000)
+        }
+      }
+      const r = RpNearby!.radioState()
+      if (!r.bluetooth) {
+        this.statusCb(`${RADIO_ISSUE_PREFIX}bluetooth-off`)
+        return this.scheduleRestart(3000)
+      }
+      if (r.sdk <= 32 && !r.location) {
+        this.statusCb(`${RADIO_ISSUE_PREFIX}location-off`)
+        return this.scheduleRestart(3000)
+      }
+      await RpNearby!.start(`${this.me.name}|${this.me.id}`, SERVICE_ID)
+      this.backoff = 3000
+    } catch (e: any) {
+      this.statusCb(`radio error: ${e?.message ?? e}`)
+      this.scheduleRestart()
+    }
+  }
+
+  private scheduleRestart(ms?: number) {
+    if (this.stopped) return
+    if (this.retry) clearTimeout(this.retry)
+    const wait = ms ?? this.backoff
+    if (!ms) this.backoff = Math.min(this.backoff * 2, 30_000)
+    this.retry = setTimeout(() => {
+      this.retry = null
+      this.attempt()
+    }, wait)
   }
 
   stop() {
     this.stopped = true
+    if (this.retry) clearTimeout(this.retry)
+    this.retry = null
     for (const s of this.subs) s.remove()
     this.subs = []
+    this.toEndpoint.clear()
+    this.toApp.clear()
     RpNearby?.stop()
   }
 
   send(to: string, body: any) {
-    RpNearby?.send(to, JSON.stringify(body))
+    const ep = this.toEndpoint.get(to)
+    if (ep) RpNearby?.send(ep, JSON.stringify(body))
   }
 
   broadcast(body: any) {

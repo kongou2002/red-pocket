@@ -8,6 +8,7 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 export EXPO_NO_DOTENV=1 # never let Expo inline .env values (the CoinGecko key) into the bundle
 export NODE_ENV=production
+export EXPO_PUBLIC_DEFAULT_CLUSTER="${EXPO_PUBLIC_DEFAULT_CLUSTER:-devnet}" # release default; the mainnet switch stays in Settings
 export PATH="$JAVA_HOME/bin:$PATH"
 build_tools="${ANDROID_BUILD_TOOLS:-$ANDROID_HOME/build-tools/36.0.0}"
 key="${RP_KEYSTORE:-.keys/red-pocket-release.jks}"

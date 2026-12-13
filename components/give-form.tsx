@@ -7,6 +7,8 @@ import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import * as Haptics from 'expo-haptics'
 import { checkEnvelope, formatAge } from '@/shared/policy'
 import { clusterMint, tokenLabel } from '@/shared/tokens'
+import { friendlyError } from '@/lib/wallet'
+import { setDraft, useDraftState } from '@/lib/draft'
 import {
   addressOf,
   buildGift,
@@ -25,7 +27,7 @@ import {
 } from '@/lib/engine'
 import { Attribution, Btn, C, Card, Check, Chip, H, T, ago, fmtAmount, fmtUsd, useTick } from './rp'
 
-export const USD_PRESETS = [2, 5, 10, 20]
+export const USD_PRESETS = [5, 10, 20, 50]
 
 export type Draft = ReturnType<typeof useGiftDraft>
 
@@ -34,9 +36,13 @@ export function useGiftDraft() {
   const passportState = useEngine((s) => s.passport)
   const balances = useEngine((s) => s.balances)
   const cluster = useEngine((s) => s.settings.cluster)
-  const [usd, setUsd] = useState(10)
-  const [symbol, setSymbol] = useState('SOL')
-  const [greeting, setGreeting] = useState('Happy Lunar New Year!')
+  const d = useDraftState()
+  const usd = Number(d.digits || '0')
+  const symbol = d.symbol
+  const greeting = d.greeting
+  const setUsd = (v: number) => setDraft({ digits: String(v) })
+  const setSymbol = (v: string) => setDraft({ symbol: v === 'USDC' ? 'USDC' : 'SOL' })
+  const setGreeting = (v: string) => setDraft({ greeting: v })
   const passport = useMemo(() => (passportState ? JSON.parse(passportState.signed.body) : null), [passportState])
   const nowSec = Math.floor(Date.now() / 1000)
 
@@ -53,7 +59,7 @@ export function useGiftDraft() {
   }, [passport, balances, usd, nowSec, cluster])
 
   const chosen = options.find((o: any) => o.entry.symbol === symbol) ?? null
-  const ok = !!chosen && chosen.check.ok && chosen.enough
+  const ok = usd > 0 && !!chosen && chosen.check.ok && chosen.enough
   return { passport, passportState, usd, setUsd, symbol, setSymbol, greeting, setGreeting, options, chosen, ok, cluster }
 }
 
@@ -173,15 +179,19 @@ const sol = (lamports: number) => `${(lamports / 1e9).toFixed(lamports < 1e7 ? 6
  * Offline kit card: durable nonces, fee balance, price passport. Setup needs internet once. Non-custodial: the
  * giver's wallet pays the nonce rent (shown before signing, refundable) and the fee; Red Pocket never holds funds.
  */
-export function OfflineKit() {
+export type KitAction = 'kit' | 'close' | 'fund'
+
+/** Offline-kit actions shared by the kit card and onboarding: devnet faucet, prepare kit, close kit. */
+export function useKit() {
   useTick()
   const { account, connect, signTransactions } = useMobileWallet()
   const allNonces = useEngine((s) => s.nonces)
   const cluster = useEngine((s) => s.settings.cluster)
   const online = useEngine((s) => s.online)
   const lamports = useEngine((s) => Number(BigInt(s.balances.native ?? '0')))
+  const balancesAt = useEngine((s) => s.balancesAt)
   const passport = useEngine((s) => s.passport)
-  const [busy, setBusy] = useState<null | 'kit' | 'close' | 'fund'>(null)
+  const [busy, setBusy] = useState<null | KitAction>(null)
   const [err, setErr] = useState<string | null>(null)
   const [cost, setCost] = useState<Awaited<ReturnType<typeof kitCost>> | null>(null)
   const nonces = useMemo(() => allNonces.filter((n) => (n.cluster ?? 'devnet') === cluster), [allNonces, cluster])
@@ -191,7 +201,7 @@ export function OfflineKit() {
     if (online) kitCost(3).then(setCost).catch(() => {})
   }, [online, cluster])
 
-  const run = async (kind: 'kit' | 'close' | 'fund') => {
+  const run = async (kind: KitAction): Promise<boolean> => {
     setErr(null)
     setBusy(kind)
     try {
@@ -213,12 +223,23 @@ export function OfflineKit() {
         await finishDevnetFunds(signed, data)
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      return true
     } catch (e: any) {
-      setErr(e?.message ?? String(e))
+      setErr(friendlyError(e))
+      return false
     } finally {
       setBusy(null)
     }
   }
+  return { account, cluster, online, lamports, balancesAt, passport, busy, err, cost, nonces, ready, closable, run }
+}
+
+/**
+ * Offline kit card: durable nonces, fee balance, price passport. Setup needs internet once. Non-custodial: the
+ * giver's wallet pays the nonce rent (shown before signing, refundable) and the fee; Red Pocket never holds funds.
+ */
+export function OfflineKit() {
+  const { cluster, online, lamports, passport, busy, err, cost, nonces, ready, closable, run } = useKit()
   return (
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

@@ -1,6 +1,13 @@
 package app.redpocket.nearby
 
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.location.LocationManager
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
@@ -32,6 +39,9 @@ class RpNearbyModule : Module() {
   private var localName = "Red Pocket"
   private val connected = mutableMapOf<String, String>() // endpointId -> name
   private val pending = mutableMapOf<String, String>()
+  private val found = mutableMapOf<String, String>() // discovered, not necessarily connected
+  private val attempts = mutableMapOf<String, Int>()
+  private val main = Handler(Looper.getMainLooper())
 
   override fun definition() = ModuleDefinition {
     Name("RpNearby")
@@ -70,6 +80,22 @@ class RpNearbyModule : Module() {
 
     Function("stop") { stopAll() }
 
+    // What the radios need, so the app can say exactly what to switch on.
+    Function("radioState") {
+      val ctx = appContext.reactContext
+      val bt = try {
+        (ctx?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled ?: false
+      } catch (e: Throwable) { false }
+      val loc = try {
+        val lm = ctx?.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (lm == null) false else if (Build.VERSION.SDK_INT >= 28) lm.isLocationEnabled else true
+      } catch (e: Throwable) { false }
+      val wifi = try {
+        (ctx?.applicationContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.isWifiEnabled ?: false
+      } catch (e: Throwable) { false }
+      mapOf("bluetooth" to bt, "location" to loc, "wifi" to wifi, "sdk" to Build.VERSION.SDK_INT)
+    }
+
     Function("send") { endpointId: String, text: String ->
       client?.sendPayload(endpointId, Payload.fromBytes(text.toByteArray(Charsets.UTF_8)))
     }
@@ -83,6 +109,9 @@ class RpNearbyModule : Module() {
   }
 
   private fun stopAll() {
+    main.removeCallbacksAndMessages(null)
+    found.clear()
+    attempts.clear()
     client?.let {
       it.stopAdvertising()
       it.stopDiscovery()
@@ -103,16 +132,36 @@ class RpNearbyModule : Module() {
     sendEvent("onNeighbours", Bundle().apply { putParcelableArrayList("peers", list) })
   }
 
+  private fun request(endpointId: String) {
+    val name = found[endpointId] ?: return
+    if (connected.containsKey(endpointId) || pending.containsKey(endpointId)) return
+    val n = (attempts[endpointId] ?: 0) + 1
+    attempts[endpointId] = n
+    client?.requestConnection(localName, endpointId, lifecycle)
+      ?.addOnFailureListener { e ->
+        if (n < 4) {
+          status("retrying ${name.substringBefore('|')} ($n)")
+          main.postDelayed({ request(endpointId) }, 2500L * n)
+        } else {
+          status("connect to ${name.substringBefore('|')} failed: ${e.message}")
+        }
+      }
+  }
+
   private val discovery = object : EndpointDiscoveryCallback() {
     override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
       if (info.serviceId != serviceId || connected.containsKey(endpointId)) return
-      // Both sides discover each other; the lexically smaller name asks, which avoids most double requests.
-      if (localName > info.endpointName) return
-      client?.requestConnection(localName, endpointId, lifecycle)
-        ?.addOnFailureListener { e -> status("connect to ${info.endpointName} failed: ${e.message}") }
+      found[endpointId] = info.endpointName
+      attempts.remove(endpointId)
+      // Both sides discover each other; the lexically smaller name asks first, which avoids most double requests.
+      // The other side asks too if nothing happened after a few seconds (lost request, one-way discovery).
+      if (localName < info.endpointName) request(endpointId)
+      else main.postDelayed({ request(endpointId) }, 7000L)
     }
 
-    override fun onEndpointLost(endpointId: String) {}
+    override fun onEndpointLost(endpointId: String) {
+      found.remove(endpointId)
+    }
   }
 
   private val lifecycle = object : ConnectionLifecycleCallback() {
@@ -125,14 +174,20 @@ class RpNearbyModule : Module() {
       val name = pending.remove(endpointId) ?: endpointId
       if (result.status.statusCode == ConnectionsStatusCodes.STATUS_OK) {
         connected[endpointId] = name
+        attempts.remove(endpointId)
         status("linked")
         emitNeighbours()
+      } else if (found.containsKey(endpointId)) {
+        main.postDelayed({ request(endpointId) }, 3000L)
       }
     }
 
     override fun onDisconnected(endpointId: String) {
       connected.remove(endpointId)
       emitNeighbours()
+      status(if (connected.isEmpty()) "searching" else "linked")
+      // still discoverable: reconnect
+      if (found.containsKey(endpointId)) main.postDelayed({ request(endpointId) }, 3000L)
     }
   }
 

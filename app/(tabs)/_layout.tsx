@@ -1,23 +1,27 @@
-import { Tabs } from 'expo-router'
+import { Redirect, Tabs } from 'expo-router'
 import React from 'react'
 import { MaterialIcons } from '@expo/vector-icons'
-import { C } from '@/components/rp'
+import { C, F } from '@/components/rp'
+import { useEngine } from '@/lib/engine'
 
 export default function TabLayout() {
+  const ready = useEngine((s) => s.ready)
+  const onboarded = useEngine((s) => s.onboarded)
+  if (ready && !onboarded) return <Redirect href="/welcome" />
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: C.red,
+        tabBarActiveTintColor: C.text,
         tabBarInactiveTintColor: C.muted,
-        tabBarStyle: { backgroundColor: '#fff', borderTopColor: C.line, height: 64, paddingBottom: 8 },
-        tabBarLabelStyle: { fontWeight: '600' },
+        tabBarStyle: { backgroundColor: C.bg, borderTopColor: C.surface, height: 62, paddingBottom: 8 },
+        tabBarLabelStyle: { fontFamily: F.sb, fontSize: 11.5 },
+        sceneStyle: { backgroundColor: C.bg },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Give', tabBarIcon: ({ color }) => <MaterialIcons name="card-giftcard" size={26} color={color as string} /> }} />
-      <Tabs.Screen name="receive" options={{ title: 'Receive', tabBarIcon: ({ color }) => <MaterialIcons name="move-to-inbox" size={26} color={color as string} /> }} />
-      <Tabs.Screen name="mesh" options={{ title: 'Mesh', tabBarIcon: ({ color }) => <MaterialIcons name="hub" size={26} color={color as string} /> }} />
-      <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: ({ color }) => <MaterialIcons name="tune" size={26} color={color as string} /> }} />
+      <Tabs.Screen name="index" options={{ title: 'Give', tabBarIcon: ({ color }) => <MaterialIcons name="card-giftcard" size={24} color={color as string} /> }} />
+      <Tabs.Screen name="receive" options={{ title: 'Receive', tabBarIcon: ({ color }) => <MaterialIcons name="move-to-inbox" size={24} color={color as string} /> }} />
+      <Tabs.Screen name="history" options={{ title: 'History', tabBarIcon: ({ color }) => <MaterialIcons name="history" size={24} color={color as string} /> }} />
     </Tabs>
   )
 }
