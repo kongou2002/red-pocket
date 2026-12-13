@@ -25,8 +25,9 @@ export default function EnvelopeScreen() {
       </Page>
     )
   }
-  const usd = v.gift?.memo?.usd ?? 0
+  // Shown value = amount x the signed snapshot's rate (never the sender's memo label).
   const value = v.snapshot ? giftValue(v.gift, v.snapshot) : null
+  const usd = value ? Math.round(value.usd * 100) / 100 : 0
   const units = value ? `${fmtAmount(value.amount, 4)} ${value.entry.symbol}` : (r.packet.meta.symbol ?? '')
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'))
   const details = <RoundIcon icon="info-outline" label="Details" onPress={() => router.push(`/details/${r.packet.id}`)} />

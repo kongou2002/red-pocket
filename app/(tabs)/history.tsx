@@ -5,7 +5,7 @@ import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { C, Card, H, HopPath, Screen, T, fmtUsd, useTick } from '@/components/rp'
 import { useEngine, type PacketRecord } from '@/lib/engine'
-import { parseGiftMemo, inspectGiftTx } from '@/shared/gift'
+import { giftValue, verifyPacket } from '@/shared/gift'
 
 const ROLE = {
   giver: { label: 'Sent', icon: 'call-made' },
@@ -20,8 +20,10 @@ function when(ms: number) {
 
 function usdOf(r: PacketRecord) {
   try {
-    const memo = inspectGiftTx(r.packet.signedTx).memo ?? parseGiftMemo('')
-    return memo ? fmtUsd(memo.usd) : ''
+    // amount x signed snapshot rate, never the sender's memo label
+    const v = verifyPacket(r.packet)
+    const value = v.snapshot ? giftValue(v.gift, v.snapshot) : null
+    return value ? fmtUsd(value.usd) : ''
   } catch {
     return ''
   }

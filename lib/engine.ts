@@ -714,7 +714,7 @@ async function submit(id: string) {
       route: state.packets[id].packet.hopPath.map((h) => ({ peer: h.peer, name: h.name, online: h.online })),
       submittedBy: { peer: state.me.id, name: displayName() },
       at: now(),
-      valueAtTap: { usd: info.memo!.usd, rate: info.memo!.rate, fetchedAt: JSON.parse(r.packet.priceSnapshot.body).fetchedAt },
+      valueAtTap: tapValue(r.packet),
       valueAtSettlement: settleValue
         ? { usd: Math.round(settleValue.usd * 100) / 100, rate: settleValue.entry.priceUsd, fetchedAt: settleValue.fetchedAt }
         : null,
@@ -731,6 +731,13 @@ async function submit(id: string) {
 
 function patchRecord(id: string, patch: Partial<PacketRecord>) {
   set((s) => (s.packets[id] ? { packets: { ...s.packets, [id]: { ...s.packets[id], ...patch } } } : {}))
+}
+
+/** Value at the tap = amount x the signed snapshot's rate (the memo's USD label is only the sender's claim). */
+function tapValue(packet: Packet) {
+  const v = verifyPacket(packet)
+  const g = v.snapshot ? giftValue(v.gift, v.snapshot) : null
+  return { usd: g ? Math.round(g.usd * 100) / 100 : 0, rate: g?.entry.priceUsd ?? 0, fetchedAt: v.snapshot?.fetchedAt ?? 0 }
 }
 
 /** Ask the API to look the signature up and sign what it saw (a few tries: its RPC may lag ours). */

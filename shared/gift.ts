@@ -224,6 +224,11 @@ export function verifyPacket(
     const entry = entryForMint(snap.passport.tokens, gift?.transfer?.mint)
     if (!entry) errors.push('snapshot does not price the gifted token')
     else if (fmtRate(entry.priceUsd) !== gift.memo.rateStr) errors.push('memo rate does not match the snapshot')
+    else if (gift.transfer) {
+      // The USD label is the sender's claim: it must equal amount x committed rate (within max($0.01, 1%)).
+      const usd = (Number(gift.transfer.amountRaw) / 10 ** entry.decimals) * entry.priceUsd
+      if (!usdMatches(gift.memo.usd, usd)) errors.push(`memo says $${gift.memo.usd.toFixed(2)} but the transfer is worth $${usd.toFixed(2)}`)
+    }
   }
   let latest: Passport | null = null
   if (packet.latestQuote) {
@@ -235,6 +240,11 @@ export function verifyPacket(
   if (nowSec - (packet.createdAt ?? 0) > MAX_PACKET_AGE_SEC) errors.push('packet too old')
   const fatal = errors.filter((e) => !e.startsWith('latest quote'))
   return { ok: fatal.length === 0, errors, gift, snapshot: snap.ok ? snap.passport : null, latest }
+}
+
+/** The memo's USD label vs the value the transfer actually carries at the committed rate. */
+export function usdMatches(memoUsd: number, actualUsd: number): boolean {
+  return Math.abs(memoUsd - actualUsd) <= Math.max(0.01, 0.01 * actualUsd)
 }
 
 /** Passport entry for a transfer mint: SOL ('native'), test USDC on devnet or real USDC on mainnet. */

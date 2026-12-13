@@ -173,3 +173,16 @@ test('mainnet USDC gift: real USDC mint is priced by the same snapshot entry', (
   assert.equal(v.gift?.transfer?.mint, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
   assert.equal(paysOwner(v.gift?.transfer, receiver.publicKey.toBase58()), true)
 })
+
+test('security #4: a memo USD label that does not match amount x rate is fatal', () => {
+  const now = Math.floor(Date.now() / 1000)
+  const lie = giftMemo({ usd: 100, rate: 0.008, snap: snapshotHash(passport), msg: 'trust me' })
+  const p = makePacket({ signedTx: signedGift({ memoOverride: lie }).b64, priceSnapshot: passport, from: {}, to: {}, symbol: 'USDC' })
+  const v = verifyPacket(p, now, passportPub)
+  assert.equal(v.ok, false)
+  assert.ok(v.errors.some((e) => e.includes('memo says $100.00')))
+  // within max($0.01, 1%) passes: $0.20 actual, $0.21 label
+  const close = giftMemo({ usd: 0.21, rate: 0.008, snap: snapshotHash(passport) })
+  const ok = makePacket({ signedTx: signedGift({ memoOverride: close }).b64, priceSnapshot: passport, from: {}, to: {}, symbol: 'USDC' })
+  assert.equal(verifyPacket(ok, now, passportPub).ok, true)
+})

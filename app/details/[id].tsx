@@ -73,7 +73,7 @@ function Opened({ r, v, wallet }: { r: any; v: ReturnType<typeof verifyPacket>; 
           <Text style={{ color: '#fff', fontSize: 38, fontWeight: '900', marginTop: 6 }}>
             {atTap ? `${fmtAmount(atTap.amount)} ${atTap.symbol}` : r.packet.meta.symbol}
           </Text>
-          <Text style={{ color: C.gold, fontSize: 22, fontWeight: '800' }}>{memo ? `worth ${fmtUsd(memo.usd)} at the tap` : ''}</Text>
+          <Text style={{ color: C.gold, fontSize: 22, fontWeight: '800' }}>{atTap ? `worth ${fmtUsd(atTap.usd)} at the tap` : ''}</Text>
           {memo ? <T small style={{ color: C.goldSoft }}>1 {atTap?.symbol ?? r.packet.meta.symbol} = ${memo.rateStr} (CoinGecko, committed in the memo)</T> : null}
           <T small style={{ color: C.goldSoft }}>
             {(r.packet.cluster ?? 'devnet') === 'devnet'
