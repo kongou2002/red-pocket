@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { Alert, TextInput, View } from 'react-native'
+import { TextInput, View } from 'react-native'
+import { rpAlert } from '@/components/sheet'
 import { BUILD_MARK, DEV_BUILD } from '@/lib/dev'
 import { isAllowedApiUrl } from '@/shared/settings-policy'
 import { useWallet } from '@/lib/signer'
@@ -78,7 +79,7 @@ export default function SettingsScreen() {
               fetchPassport()
             }
             if (isAllowedApiUrl(url)) return save()
-            Alert.alert(
+            rpAlert(
               'Use a different API?',
               `${url} is not the Red Pocket API. It could show you wrong prices and balances. Settlement proofs are still checked against the pinned Red Pocket key. Only do this for testing.`,
               [{ text: 'Cancel', style: 'cancel' }, { text: 'Use it', style: 'destructive', onPress: save }],

@@ -1,6 +1,7 @@
 // Profile: who you are, what you gave and received (settled only), test money on devnet, settings rows.
 import React, { useMemo, useState } from 'react'
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import { rpAlert } from '@/components/sheet'
 import { router } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
@@ -63,10 +64,10 @@ export default function Profile() {
   }
   const backup = () => {
     if (w.kind === 'local') return router.push('/backup')
-    Alert.alert('Back up wallet', 'Your keys live in your wallet app (Seed Vault, Phantom or Solflare). Back up the recovery phrase there. Red Pocket never sees it.')
+    rpAlert('Back up wallet', 'Your keys live in your wallet app (Seed Vault, Phantom or Solflare). Back up the recovery phrase there. Red Pocket never sees it.')
   }
   const testMoney = async () => {
-    if (await kit.run('fund')) Alert.alert('Test money sent', 'Devnet SOL, test USDC, BONK and WIF are on the way to your wallet.')
+    if (await kit.run('fund')) rpAlert('Test money sent', 'Devnet SOL, test USDC, BONK and WIF are on the way to your wallet.')
   }
 
   return (

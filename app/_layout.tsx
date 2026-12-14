@@ -8,6 +8,7 @@ import { View } from 'react-native'
 import { loadLocalWallet, useWallet } from '@/lib/signer'
 import { AppProviders } from '@/components/app-providers'
 import { OfferSheet } from '@/components/offer-sheet'
+import { SheetHost } from '@/components/sheet'
 import { addressOf, boot, getState, setWallet, useEngine } from '@/lib/engine'
 import { C } from '@/components/rp'
 
@@ -55,6 +56,7 @@ export default function RootLayout() {
         <WalletBridge />
         <IncomingEnvelopes />
         <OfferSheet />
+        <SheetHost />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: 'fade_from_bottom' }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="welcome" options={{ animation: 'fade' }} />

@@ -71,6 +71,18 @@ export function describeTx(tx: VersionedTransaction | Transaction): TxDetails {
   return { feePayer, signatures, feeLamports: signatures * LAMPORTS_PER_SIGNATURE, programs }
 }
 
+/** Several transactions in one approval: fees add up, programs are listed once, a different fee payer is kept. */
+export function mergeDetails(ds: TxDetails[]): TxDetails {
+  if (ds.length <= 1) return ds[0] ?? { feePayer: null, signatures: 0, feeLamports: 0, programs: [] }
+  const seen = new Set<string>()
+  return {
+    feePayer: ds.every((d) => d.feePayer === ds[0].feePayer) ? ds[0].feePayer : null,
+    signatures: ds.reduce((a, d) => a + d.signatures, 0),
+    feeLamports: ds.reduce((a, d) => a + d.feeLamports, 0),
+    programs: ds.flatMap((d) => d.programs).filter((p) => !seen.has(p.id) && seen.add(p.id)),
+  }
+}
+
 export const networkLabel = (c: Cluster) => (c === 'devnet' ? 'Devnet' : 'Mainnet')
 
 /** 5000 -> "0.000005 SOL" */

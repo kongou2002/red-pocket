@@ -1,7 +1,8 @@
 // Coins (Search tab): CoinGecko's Solana meme coins (Trending / Top gainers) and what this wallet holds.
 // Offline: only the coins in the wallet (priced by the saved signed snapshot). Tapping a giftable coin opens Give.
 import React, { useEffect, useMemo, useState } from 'react'
-import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { rpAlert } from '@/components/sheet'
 import { router } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -79,7 +80,7 @@ export default function Coins() {
   const pick = (c: Coin) => {
     const sym = GIFTABLE.get(c.id) ?? (GIFT_TOKENS.some((t) => t.symbol === c.symbol.toUpperCase()) ? c.symbol.toUpperCase() : null)
     if (sym) return router.push({ pathname: '/give', params: { coin: sym } })
-    Alert.alert(
+    rpAlert(
       c.symbol.toUpperCase(),
       cluster === 'devnet'
         ? 'Swaps run on Solana mainnet (through Jupiter). This build is on devnet, so you can give SOL, USDC and the test BONK and WIF coins.'

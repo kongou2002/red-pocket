@@ -2,7 +2,8 @@
 // next share, signed by the pocket on the host's phone with no internet. Chip-ins are ordinary gifts to the pocket
 // ("Goes to Lan's pocket") and the host gets them back when the pocket ends.
 import React, { useEffect, useRef, useState } from 'react'
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import { rpAlert } from '@/components/sheet'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as Haptics from 'expo-haptics'
 import { Accelerometer } from 'expo-sensors'
@@ -85,7 +86,7 @@ function Join({ id, chipsUsd, joining, error }: { id: string; chipsUsd: number; 
       joinPocket(id)
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
     } catch (e) {
-      Alert.alert('Could not join', friendlyError(e))
+      rpAlert('Could not join', friendlyError(e))
     }
   }
   useShake(!joining && left > 0, doJoin)
@@ -112,7 +113,7 @@ function Join({ id, chipsUsd, joining, error }: { id: string; chipsUsd: number; 
       pop.value = withSequence(withSpring(1.08, { damping: 6 }), withTiming(1, { duration: 200 }))
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
     } catch (e) {
-      if (!isSignCancelled(e)) Alert.alert('Could not chip in', friendlyError(e))
+      if (!isSignCancelled(e)) rpAlert('Could not chip in', friendlyError(e))
     } finally {
       setBusy(null)
     }

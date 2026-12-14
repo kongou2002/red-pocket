@@ -1,7 +1,8 @@
 // Back up the in-app wallet: the secret key is read from the Android Keystore only after the person asks, shown
 // on screen (importable into Phantom or Solflare), and never stored or logged anywhere else.
 import React, { useState } from 'react'
-import { Alert, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
+import { rpAlert } from '@/components/sheet'
 import * as Clipboard from 'expo-clipboard'
 import { Btn, C, F, Page, BackButton } from '@/components/rp'
 import { Icon } from '@/components/icons'
@@ -11,7 +12,7 @@ export default function Backup() {
   const w = useWallet()
   const [secret, setSecret] = useState<string | null>(null)
   const reveal = () =>
-    Alert.alert('Show your secret key?', 'Anyone who sees it can take everything in this wallet. Make sure nobody is looking and nothing is recording the screen.', [
+    rpAlert('Show your secret key?', 'Anyone who sees it can take everything in this wallet. Make sure nobody is looking and nothing is recording the screen.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Show it', style: 'destructive', onPress: async () => setSecret(await revealLocalSecret()) },
     ])

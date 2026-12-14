@@ -1,7 +1,8 @@
 // Host live view (14): how much of the pocket went out, who opened what (ranked), and whether each share is on
 // Solana yet (verified receipts only). End returns the rest to the host's wallet and reveals the draw seed.
 import React, { useEffect, useRef, useState } from 'react'
-import { Alert, Linking, ScrollView, Text, View } from 'react-native'
+import { Linking, ScrollView, Text, View } from 'react-native'
+import { rpAlert } from '@/components/sheet'
 import { router, useLocalSearchParams } from 'expo-router'
 import * as Haptics from 'expo-haptics'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
@@ -52,7 +53,7 @@ export default function HostView() {
   const meme = !['SOL', 'USDC'].includes(pk.symbol)
 
   const end = () =>
-    Alert.alert('End the pocket?', 'Unopened shares go back to your wallet. Shares already opened still arrive.', [
+    rpAlert('End the pocket?', 'Unopened shares go back to your wallet. Shares already opened still arrive.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'End · refund rest',
@@ -62,7 +63,7 @@ export default function HostView() {
           try {
             await endPocket(id)
           } catch (e) {
-            Alert.alert('Could not end the pocket', friendlyError(e))
+            rpAlert('Could not end the pocket', friendlyError(e))
           } finally {
             setBusy(false)
           }

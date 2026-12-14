@@ -15,6 +15,7 @@ import {
   fmtUsdSmall,
   fundSummary,
   genericSummary,
+  mergeDetails,
   giveSummary,
   kitSummary,
   pocketSummary,
@@ -133,4 +134,13 @@ test('formatters', () => {
   assert.equal(fmtUsdSmall(1.5), '$1.50')
   assert.equal(fmtQty(1_578_947), '1.58M')
   assert.equal(fmtPrice(0.0000019), '$0.0000019')
+})
+
+test('several transactions in one approval add their fees and list each program once', () => {
+  const a = describeTx(giftTx())
+  const m = mergeDetails([a, a])
+  assert.equal(m.feeLamports, 10_000)
+  assert.equal(m.signatures, 2)
+  assert.equal(m.programs.length, 4)
+  assert.equal(m.feePayer, wallet)
 })
