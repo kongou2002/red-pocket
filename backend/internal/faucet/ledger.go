@@ -26,6 +26,19 @@ type state struct {
 	IPToday     map[string]int       `json:"ipToday"`
 	WalletLast  map[string]time.Time `json:"walletLast"`
 	TotalGrants int                  `json:"totalGrants"`
+	// Pending holds the one grant transaction each wallet may have outstanding, until it lands or its blockhash
+	// expires. A repeat request while it is still valid gets the same transaction back, so a wallet can never hold
+	// two valid grant transactions at once.
+	Pending map[string]Pending `json:"pending,omitempty"`
+}
+
+// Pending is a venue-signed grant transaction handed to a wallet that has not been seen on chain yet.
+type Pending struct {
+	Sig                  string    `json:"sig"` // the venue's (fee payer's) signature, i.e. the transaction id
+	Base64               string    `json:"tx"`
+	LastValidBlockHeight uint64    `json:"lastValidBlockHeight"`
+	IP                   string    `json:"ip"`
+	At                   time.Time `json:"at"`
 }
 
 // Ledger is safe for concurrent use.
@@ -66,6 +79,9 @@ func Open(dir string, l Limits, now func() time.Time) (*Ledger, error) {
 	if g.s.WalletLast == nil {
 		g.s.WalletLast = map[string]time.Time{}
 	}
+	if g.s.Pending == nil {
+		g.s.Pending = map[string]Pending{}
+	}
 	return g, nil
 }
 
@@ -76,6 +92,11 @@ func (g *Ledger) rollDay(t time.Time) {
 		for w, last := range g.s.WalletLast { // keep the file small
 			if t.Sub(last) > g.Limits.WalletCooldown {
 				delete(g.s.WalletLast, w)
+			}
+		}
+		for w, p := range g.s.Pending {
+			if t.Sub(p.At) > g.Limits.WalletCooldown {
+				delete(g.s.Pending, w)
 			}
 		}
 	}
@@ -123,6 +144,42 @@ func (g *Ledger) Release(wallet, ip string) {
 	g.s.GrantsToday--
 	g.s.TotalGrants--
 	_ = g.save()
+}
+
+// PendingFor returns the wallet's outstanding grant transaction, if any.
+func (g *Ledger) PendingFor(wallet string) (Pending, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p, ok := g.s.Pending[wallet]
+	return p, ok
+}
+
+// SetPending records the grant transaction just handed to the wallet (after Reserve succeeded).
+func (g *Ledger) SetPending(wallet string, p Pending) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.s.Pending[wallet] = p
+	_ = g.save()
+}
+
+// Landed marks the wallet's pending grant as delivered: the cooldown stays.
+func (g *Ledger) Landed(wallet string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.s.Pending, wallet)
+	_ = g.save()
+}
+
+// Expired gives the reservation back when the wallet's pending grant never landed and can no longer land (its
+// blockhash expired), so a wallet whose signing was too slow is not locked out for a day.
+func (g *Ledger) Expired(wallet string) {
+	g.mu.Lock()
+	p, ok := g.s.Pending[wallet]
+	delete(g.s.Pending, wallet)
+	g.mu.Unlock()
+	if ok {
+		g.Release(wallet, p.IP)
+	}
 }
 
 // Stats is what /api/health shows (no wallets or IPs).

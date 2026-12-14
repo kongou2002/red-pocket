@@ -346,6 +346,21 @@ func (s *server) devnetFund(r *http.Request) (any, error) {
 		return nil, httpError{400, "invalid wallet address"}
 	}
 	ip := relay.ClientIP(r)
+	if p, ok := s.ledger.PendingFor(owner.String()); ok {
+		landed, expired, err := s.fundStatus(r.Context(), p)
+		switch {
+		case err != nil:
+			return nil, httpError{502, "could not check your last faucet transaction on devnet, try again shortly"}
+		case landed:
+			s.ledger.Landed(owner.String()) // cooldown stays; Reserve below explains it
+		case !expired:
+			// Same transaction again: the wallet may sign it once more (e.g. after a "Blockhash not found").
+			return map[string]any{"cluster": clusterDevnet, "wallet": owner.String(), "solGrant": float64(s.ledger.Limits.GrantLamports) / 1e9, "tx": p.Base64, "lastValidBlockHeight": p.LastValidBlockHeight}, nil
+		default:
+			slog.Info("faucet grant expired unlanded, released", "wallet", owner.String())
+			s.ledger.Expired(owner.String())
+		}
+	}
 	if err := s.ledger.Reserve(owner.String(), ip); err != nil {
 		var d *faucet.Denied
 		if errors.As(err, &d) {
@@ -360,6 +375,7 @@ func (s *server) devnetFund(r *http.Request) (any, error) {
 		s.ledger.Release(owner.String(), ip)
 		return nil, fmt.Errorf("devnet fund tx: %w", err)
 	}
+	s.ledger.SetPending(owner.String(), faucet.Pending{Sig: tx.Tx.Signatures[0].String(), Base64: tx.Base64, LastValidBlockHeight: tx.LastValidBlockHeight, IP: ip, At: time.Now()})
 	rec := fundRecord{At: time.Now().UTC().Format(time.RFC3339Nano), Wallet: owner.String(), SolGrant: float64(grant) / 1e9}
 	slog.Info("faucet grant", "wallet", rec.Wallet, "sol", rec.SolGrant)
 	if f, err := os.OpenFile(filepath.Join(s.dataDir, "devnet-funding.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
@@ -367,6 +383,30 @@ func (s *server) devnetFund(r *http.Request) (any, error) {
 		f.Close()
 	}
 	return map[string]any{"cluster": clusterDevnet, "wallet": rec.Wallet, "solGrant": rec.SolGrant, "tx": tx.Base64, "lastValidBlockHeight": tx.LastValidBlockHeight}, nil
+}
+
+// fundStatus says whether a pending grant transaction landed, or can no longer land because its blockhash expired.
+// A transaction that landed with an error delivered nothing, so it counts as expired.
+func (s *server) fundStatus(ctx context.Context, p faucet.Pending) (landed, expired bool, err error) {
+	sig, err := solana.SignatureFromBase58(p.Sig)
+	if err != nil {
+		return false, true, nil
+	}
+	st, err := s.venue.RPC.GetSignatureStatuses(ctx, true, sig)
+	if err != nil {
+		return false, false, err
+	}
+	if len(st.Value) == 1 && st.Value[0] != nil {
+		if st.Value[0].Err == nil {
+			return true, false, nil
+		}
+		return false, true, nil
+	}
+	h, err := s.venue.RPC.GetBlockHeight(ctx, rpc.CommitmentConfirmed)
+	if err != nil {
+		return false, false, err
+	}
+	return false, h > p.LastValidBlockHeight, nil
 }
 
 func cors(next http.Handler) http.Handler {
