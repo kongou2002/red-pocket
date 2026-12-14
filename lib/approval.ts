@@ -13,8 +13,15 @@ export class SignCancelled extends Error {
   }
 }
 
-export type Approval = { summary: SignSummary; details: TxDetails[]; ctx: ApprovalContext }
-type Pending = { approval: Approval; resolve: () => void; reject: (e: Error) => void; approved: boolean }
+export class SignExpired extends Error {
+  constructor() {
+    super('Took too long: the network only accepts this for about a minute. Try again.')
+    this.name = 'SignExpired'
+  }
+}
+
+export type Approval = { summary: SignSummary; details: TxDetails[]; ctx: ApprovalContext; startedAt: number }
+type Pending = { approval: Approval; resolve: () => void; reject: (e: Error) => void; approved: boolean; expired: boolean }
 
 let pending: Pending | null = null
 const subs = new Set<() => void>()
@@ -36,7 +43,7 @@ function contextNow(): ApprovalContext {
 export function requestApproval(txs: (VersionedTransaction | Transaction)[], summary?: SignSummary): Promise<void> {
   if (pending) return Promise.reject(new Error('Another approval is already open'))
   return new Promise<void>((resolve, reject) => {
-    pending = { approval: { summary: summary ?? genericSummary(), details: txs.map(describeTx), ctx: contextNow() }, resolve, reject, approved: false }
+    pending = { approval: { summary: summary ?? genericSummary(), details: txs.map(describeTx), ctx: contextNow(), startedAt: Date.now() }, resolve, reject, approved: false, expired: false }
     emit()
     try {
       router.push('/sign')
@@ -58,6 +65,11 @@ export function usePendingApproval(): Approval | null {
   )
 }
 
+/** The screen's timer ran out (the transaction's blockhash is about to expire). */
+export function expireApproval() {
+  if (pending) pending.expired = true
+}
+
 export function approve() {
   if (pending) pending.approved = true
 }
@@ -69,5 +81,5 @@ export function settleApproval() {
   pending = null
   emit()
   if (p.approved) p.resolve()
-  else p.reject(new SignCancelled())
+  else p.reject(p.expired ? new SignExpired() : new SignCancelled())
 }

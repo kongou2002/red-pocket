@@ -6,6 +6,8 @@ import { fmtPrice, fmtQty, shortAddr } from './format'
 import { FAUCET_PROGRAM_ID, type Cluster } from './tokens'
 
 export const LAMPORTS_PER_SIGNATURE = 5000
+/** A transaction on a recent blockhash is only valid for about a minute: the approval screen gives up before that. */
+export const APPROVAL_TTL_MS = 45_000
 
 const PROGRAM_NAMES: Record<string, string> = {
   '11111111111111111111111111111111': 'System',
@@ -35,6 +37,8 @@ export type TxDetails = {
   feePayer: string | null
   signatures: number
   feeLamports: number
+  /** first instruction advances a durable nonce: no blockhash expiry */
+  durable: boolean
   programs: { id: string; name: string }[]
 }
 
@@ -46,6 +50,7 @@ export type ApprovalContext = {
   solUsd?: number | null
 }
 
+const SYSTEM = '11111111111111111111111111111111'
 const nameOf = (id: string) => PROGRAM_NAMES[id] ?? `Unknown program ${shortAddr(id, 4)}`
 
 /** Decode the parts of a transaction that matter for approval. Works for legacy and v0 transactions. */
@@ -53,32 +58,39 @@ export function describeTx(tx: VersionedTransaction | Transaction): TxDetails {
   let feePayer: string | null = null
   let signatures = 1
   let ids: string[] = []
+  let durable = false
+  const isAdvance = (programId: string, data: Uint8Array) => programId === SYSTEM && data.length >= 4 && data[0] === 4 && data[1] === 0 && data[2] === 0 && data[3] === 0
   if (tx instanceof VersionedTransaction) {
     const m = tx.message
     const keys = m.staticAccountKeys.map((k) => k.toBase58())
     feePayer = keys[0] ?? null
     signatures = m.header.numRequiredSignatures
     ids = m.compiledInstructions.map((ix) => keys[ix.programIdIndex])
+    const first = m.compiledInstructions[0]
+    durable = !!first && isAdvance(keys[first.programIdIndex], first.data)
   } else {
     feePayer = tx.feePayer?.toBase58() ?? tx.signatures[0]?.publicKey.toBase58() ?? null
     signatures = Math.max(1, tx.signatures.length)
     ids = tx.instructions.map((ix) => ix.programId.toBase58())
+    const first = tx.instructions[0]
+    durable = !!first && isAdvance(first.programId.toBase58(), first.data)
   }
   const seen = new Set<string>()
   const programs = ids
     .filter((id) => id && !seen.has(id) && seen.add(id))
     .map((id) => ({ id, name: nameOf(id) }))
-  return { feePayer, signatures, feeLamports: signatures * LAMPORTS_PER_SIGNATURE, programs }
+  return { feePayer, signatures, feeLamports: signatures * LAMPORTS_PER_SIGNATURE, durable, programs }
 }
 
 /** Several transactions in one approval: fees add up, programs are listed once, a different fee payer is kept. */
 export function mergeDetails(ds: TxDetails[]): TxDetails {
-  if (ds.length <= 1) return ds[0] ?? { feePayer: null, signatures: 0, feeLamports: 0, programs: [] }
+  if (ds.length <= 1) return ds[0] ?? { feePayer: null, signatures: 0, feeLamports: 0, durable: false, programs: [] }
   const seen = new Set<string>()
   return {
     feePayer: ds.every((d) => d.feePayer === ds[0].feePayer) ? ds[0].feePayer : null,
     signatures: ds.reduce((a, d) => a + d.signatures, 0),
     feeLamports: ds.reduce((a, d) => a + d.feeLamports, 0),
+    durable: ds.every((d) => d.durable),
     programs: ds.flatMap((d) => d.programs).filter((p) => !seen.has(p.id) && seen.add(p.id)),
   }
 }
@@ -124,6 +136,9 @@ export function approvalRows(s: SignSummary, d: TxDetails, ctx: ApprovalContext)
     { label: 'Signing as', value: walletLine(ctx) },
   ]
 }
+
+/** How long the approval screen may stay open: null for a durable-nonce transaction, which never expires. */
+export const approvalTtlMs = (d: TxDetails): number | null => (d.durable ? null : APPROVAL_TTL_MS)
 
 /** The collapsible "Details" rows, straight from the transaction. */
 export function detailRows(d: TxDetails, ctx: ApprovalContext): SummaryRow[] {

@@ -5,7 +5,9 @@ import { Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js'
 import { buildGiftTx, giftMemo } from '../shared/gift'
 import { buildNonceCloseTx, buildNonceSetupTx, nonceSeeds } from '../shared/nonce'
 import {
+  APPROVAL_TTL_MS,
   approvalRows,
+  approvalTtlMs,
   chipInSummary,
   closeSummary,
   describeTx,
@@ -113,7 +115,7 @@ test('the card always carries fee, network and the signing wallet, after the cal
 })
 
 test('a fee paid by someone else (the faucet) is not shown as this wallet paying', () => {
-  const d = { feePayer: Keypair.generate().publicKey.toBase58(), signatures: 2, feeLamports: 10_000, programs: [] }
+  const d = { feePayer: Keypair.generate().publicKey.toBase58(), signatures: 2, feeLamports: 10_000, durable: false, programs: [] }
   assert.deepEqual(feeRow(d, ctx), { label: 'Network fee', value: 'Paid by the faucet', sub: '0.00001 SOL · $0.0013' })
   const rows = detailRows(d, ctx)
   assert.match(rows[0].value, /^Not this wallet · /)
@@ -143,4 +145,14 @@ test('several transactions in one approval add their fees and list each program 
   assert.equal(m.signatures, 2)
   assert.equal(m.programs.length, 4)
   assert.equal(m.feePayer, wallet)
+})
+
+test('a durable-nonce gift never expires, a kit on a recent blockhash does (the screen gives up first)', () => {
+  const gift = describeTx(giftTx())
+  assert.equal(gift.durable, true)
+  assert.equal(approvalTtlMs(gift), null)
+  const kit = describeTx(buildNonceSetupTx({ wallet, seeds: nonceSeeds(wallet, 1, 't'), rentLamports: 1_447_680, blockhash }))
+  assert.equal(kit.durable, false)
+  assert.equal(approvalTtlMs(kit), APPROVAL_TTL_MS)
+  assert.equal(approvalTtlMs(mergeDetails([gift, kit])), APPROVAL_TTL_MS)
 })

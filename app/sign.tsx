@@ -7,8 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Icon } from '@/components/icons'
 import { HoldButton } from '@/components/hold-button'
 import { Btn, C, F } from '@/components/rp'
-import { approve, settleApproval, usePendingApproval } from '@/lib/approval'
-import { approvalRows, detailRows, mergeDetails, networkLabel, type SummaryRow } from '@/shared/approval'
+import { approve, expireApproval, settleApproval, usePendingApproval } from '@/lib/approval'
+import { approvalRows, approvalTtlMs, detailRows, mergeDetails, networkLabel, type SummaryRow } from '@/shared/approval'
 
 function Rows({ rows }: { rows: SummaryRow[] }) {
   return (
@@ -36,6 +36,23 @@ export default function Sign() {
       else router.replace('/')
     }
   }, [a])
+  const ttl = a ? approvalTtlMs(mergeDetails(a.details)) : null
+  const startedAt = a?.startedAt ?? 0
+  const [left, setLeft] = useState<number | null>(null)
+  useEffect(() => {
+    if (ttl == null) return
+    const tick = () => {
+      const rest = Math.ceil((startedAt + ttl - Date.now()) / 1000)
+      setLeft(rest)
+      if (rest <= 0) {
+        expireApproval()
+        router.back()
+      }
+    }
+    tick()
+    const i = setInterval(tick, 1000)
+    return () => clearInterval(i)
+  }, [ttl, startedAt])
   if (!a) return <View style={{ flex: 1, backgroundColor: C.bg }} />
   const { summary, ctx } = a
   const d = mergeDetails(a.details)
@@ -90,6 +107,7 @@ export default function Sign() {
       </ScrollView>
 
       <View style={{ paddingHorizontal: 20, paddingTop: 8, gap: 10 }}>
+        {left != null && left <= 15 ? <Text style={{ fontFamily: F.sb, fontSize: 12.5, color: C.gold, textAlign: 'center' }}>Network window closes in {Math.max(0, left)} s</Text> : null}
         <HoldButton label="Hold to sign" onComplete={done} />
         <Btn title="Cancel" kind="secondary" onPress={cancel} />
       </View>
