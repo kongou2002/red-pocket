@@ -6,7 +6,7 @@ phone with the CoinGecko price that valued it, and the first phone online settle
 
 - **Video (2:12):** `video/out/redpocket-final.mp4` (beat sheet: [demo.md](demo.md)). A smaller copy for X is
   `video/out/redpocket-x.mp4`.
-- **APK:** `artifacts/red-pocket.apk`, sha256 `2ea180268247318204f402e0815cad9f77769c6b8c5221cd50aef9a976b40d11`. It
+- **APK:** `artifacts/red-pocket.apk`, sha256 `f10577187355c47ce10442c6e99b7f1217407ad347aa6e00b2dbd14d48e69eeb`. It
   opens on Devnet.
 - **Screens:** [screenshots/](screenshots/) has every screen. **Evidence:**
   [evidence/v2-devnet-run-2026-12-14.md](evidence/v2-devnet-run-2026-12-14.md).
@@ -44,6 +44,8 @@ durable-nonce transactions, and route-back receipts return to the giver.
   The hosted API needs this build deployed before public links work.
 - **Not tested:** chip-in on emulators, physical phones, any mainnet transaction.
 
+- **In-app wallet** ("Start without a wallet"): signs only after a full-screen Red Pocket approval with a press-and-hold; the demo video v4 uses it
+  throughout ([docs/demo-v4.md](demo-v4.md), [evidence](evidence/v4-run-2026-12-14.md), [screenshots](screenshots/wallet/)).
 - **On Android emulators** (release APK, MWA Fake Wallet, devnet):
   - wallet connect
   - offline kit paid by the giver's wallet (3 durable nonces, one MWA signature), and rent reclaim
@@ -108,7 +110,7 @@ the value at settlement. "Data by CoinGecko API" is shown on every screen with d
 
 Release builds call the Red Pocket API at `https://api.channguyen.io.vn/redpocket` (Go, behind Caddy). Override it in
 Settings or with `redpocket://config?proxy=…`. Mainnet appears online once that API has `MAINNET_RPC_URL` set.
-APK: `artifacts/red-pocket.apk`, sha256 `2ea180268247318204f402e0815cad9f77769c6b8c5221cd50aef9a976b40d11`. It is built
+APK: `artifacts/red-pocket.apk`, sha256 `f10577187355c47ce10442c6e99b7f1217407ad347aa6e00b2dbd14d48e69eeb`. It is built
 without `EXPO_PUBLIC_DEV_LINKS`. The build script refuses the flag, always re-bundles the JS and checks that the bundle
 carries `rp-build:release`.
 

@@ -4,7 +4,7 @@
 
 Seeker Mobile Apps track · native Android (Expo / React Native, TypeScript) · Go backend · Solana (devnet tested, mainnet-ready code) · CoinGecko API
 
-- **APK:** `artifacts/red-pocket.apk`, the signed release for arm64-v8a. It opens on **Devnet**, and Mainnet is a switch in Settings. sha256 `2ea180268247318204f402e0815cad9f77769c6b8c5221cd50aef9a976b40d11`. It is attached to the GitHub release. The build script refuses dev flags and checks the bundle's build mark (`rp-build:release`).
+- **APK:** `artifacts/red-pocket.apk`, the signed release for arm64-v8a. It opens on **Devnet**, and Mainnet is a switch in Settings. sha256 `f10577187355c47ce10442c6e99b7f1217407ad347aa6e00b2dbd14d48e69eeb`. It is attached to the GitHub release. The build script refuses dev flags and checks the bundle's build mark (`rp-build:release`).
 - **Video (2:12):** `video/out/redpocket-final.mp4`. The beat sheet is in [docs/demo.md](docs/demo.md).
 - **Evidence:** [docs/evidence/v2-devnet-run-2026-12-14.md](docs/evidence/v2-devnet-run-2026-12-14.md) has the devnet signatures and the `verify-pocket` output. Older runs are in [docs/evidence/](docs/evidence/).
 - **Submission notes:** [docs/SUBMISSION.md](docs/SUBMISSION.md)
@@ -135,6 +135,7 @@ A forged or swapped snapshot is dropped. This is shown in the tests and in the d
 | Piece | Status | Tested on |
 |---|---|---|
 | MWA connect and sign (Fake Wallet); wallet session follows the cluster (`solana:mainnet` / `solana:devnet`) | done | release APK on Android emulators (devnet) |
+| **In-app wallet approval screen**: every signature of the in-app wallet opens a full-screen Red Pocket approval (amount, locked price, fee, network, signing wallet; fee payer and programs decoded from the transaction itself) and needs a press-and-hold; Cancel rejects. MWA wallets keep their own UI | done | emulators (three phones, devnet), unit tests, [screenshots](docs/screenshots/wallet/), [demo v4](docs/demo-v4.md) |
 | Network switch (Mainnet default, Devnet), badge, per-cluster mints, balances, kits and Explorer links | done | emulator: switch, badge, faucet hidden on mainnet, fresh install opens on Mainnet |
 | **Non-custodial offline kit**: 3 durable nonce accounts created with `createAccountWithSeed` + `nonceInitialize`, paid and signed only by the giver's wallet; rent shown before signing | done | emulator + headless e2e (devnet) |
 | **Close nonce accounts · reclaim rent** (`nonceWithdraw` of every lamport back to the wallet) | done | emulator (twice) + headless e2e (devnet) |
