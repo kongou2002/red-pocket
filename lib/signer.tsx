@@ -33,6 +33,7 @@ export async function loadLocalWallet(): Promise<string | null> {
 
 /** Create the in-app wallet: a fresh keypair stored only in the Android Keystore. */
 export async function createLocalWallet(): Promise<string> {
+  if (local) return local.publicKey.toBase58() // never replace a key that may still hold money (found when the welcome screen came back mid-onboarding)
   const kp = Keypair.generate()
   await SecureStore.setItemAsync(KEY, bs58.encode(kp.secretKey), OPTS)
   local = kp
