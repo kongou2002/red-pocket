@@ -9,6 +9,8 @@ import { checkEnvelope, formatAge } from '@/shared/policy'
 import { clusterMint, tokenLabel } from '@/shared/tokens'
 import { friendlyError } from '@/lib/wallet'
 import { checkFundTx } from '@/shared/fundcheck'
+import { closeSummary, fundSummary, giveSummary, kitSummary } from '@/shared/approval'
+import { solUsdNow } from '@/lib/approval'
 import { setDraft, useDraftState } from '@/lib/draft'
 import {
   addressOf,
@@ -167,7 +169,17 @@ export function useSignAndHand() {
   const { signTransactions } = useWallet()
   return async (draft: Draft, target: { peerId?: string; name: string; wallet: string }): Promise<Packet> => {
     const built = buildGift({ to: target.wallet, symbol: draft.symbol, amount: draft.chosen!.amount, usd: draft.usd, greeting: draft.greeting })
-    const signed = (await signTransactions([built.tx]))[0] as VersionedTransaction
+    const snap = JSON.parse(built.mini.body)
+    const summary = giveSummary({
+      usd: draft.usd,
+      symbol: draft.symbol,
+      qty: draft.chosen!.amount,
+      rate: snap.tokens[0].priceUsd,
+      snapshotAt: snap.fetchedAt,
+      toName: target.name,
+      toWallet: target.wallet,
+    })
+    const signed = (await signTransactions([built.tx], summary))[0] as VersionedTransaction
     const packet = handOver(signed, built, target)
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
     return packet
@@ -210,19 +222,19 @@ export function useKit() {
       const wallet = addressOf(acct)!
       if (kind === 'kit') {
         const plan = await prepareKit(wallet, Math.max(1, Math.min(5, count))) // 5 nonce accounts per transaction at most
-        const [signed] = await signTransactions([plan.tx])
+        const [signed] = await signTransactions([plan.tx], kitSummary({ count: plan.seeds.length, rentLamports: plan.cost.rentLamports, solUsd: solUsdNow() }))
         await finishKit(signed, plan)
       } else if (kind === 'close') {
         const plan = await prepareClose(wallet)
         if (!plan) throw new Error('No unused nonce accounts owned by this wallet')
-        const [signed] = await signTransactions([plan.tx])
+        const [signed] = await signTransactions([plan.tx], closeSummary({ count: plan.accounts.length, refundLamports: plan.refundLamports, solUsd: solUsdNow() }))
         await finishClose(signed, plan)
       } else {
         const data = await requestDevnetFunds(wallet)
         const tx = VersionedTransaction.deserialize(new Uint8Array(Buffer.from(data.tx, 'base64')))
         const check = checkFundTx(tx, { wallet, cluster: getState().settings.cluster })
         if (!check.ok) throw new Error(check.error)
-        const [signed] = await signTransactions([tx])
+        const [signed] = await signTransactions([tx], fundSummary({ solGrant: data.solGrant }))
         await finishDevnetFunds(signed, data)
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)

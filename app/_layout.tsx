@@ -65,6 +65,7 @@ export default function RootLayout() {
           <Stack.Screen name="envelope/[id]" />
           <Stack.Screen name="details/[id]" options={{ presentation: 'modal' }} />
           <Stack.Screen name="give-details" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="sign" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
           <Stack.Screen name="settings" />
           <Stack.Screen name="mesh" />
           <Stack.Screen name="open" />

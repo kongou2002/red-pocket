@@ -14,7 +14,8 @@ import { BackButton, Btn, C, F, Logo, Page, initial } from '@/components/rp'
 import { buildGift, chipInTarget, claimLinkPocket, fetchLinkPocket, getState, handOver, joinPocket, linkClaimStatus, markOpened, payoutSettled, useEngine, type LinkClaim, type LinkPocket, type PacketRecord } from '@/lib/engine'
 import { fmtQty } from '@/lib/holdings'
 import { useWallet } from '@/lib/signer'
-import { friendlyError } from '@/lib/wallet'
+import { friendlyError, isSignCancelled } from '@/lib/wallet'
+import { chipInSummary } from '@/shared/approval'
 import { giftValue, verifyPacket } from '@/shared/gift'
 
 function useShake(on: boolean, fire: () => void) {
@@ -96,12 +97,22 @@ function Join({ id, chipsUsd, joining, error }: { id: string; chipsUsd: number; 
       const entry = passport ? JSON.parse(passport.signed.body).tokens.find((x: any) => x.symbol === np.symbol) : null
       if (!entry?.priceUsd) throw new Error('No price for that coin yet')
       const built = buildGift({ to: t.wallet, symbol: np.symbol, amount: usd / entry.priceUsd, usd, greeting: `Chip-in to ${np.host}'s pocket` })
-      const signed = (await w.signTransactions([built.tx]))[0] as VersionedTransaction
+      const summary = chipInSummary({
+        usd,
+        symbol: np.symbol,
+        qty: usd / entry.priceUsd,
+        rate: entry.priceUsd,
+        snapshotAt: passport ? JSON.parse(passport.signed.body).fetchedAt : null,
+        toName: np.host,
+        toWallet: t.wallet,
+        host: np.host,
+      })
+      const signed = (await w.signTransactions([built.tx], summary))[0] as VersionedTransaction
       handOver(signed, built, t, { pocket: id, pocketKind: 'chip' })
       pop.value = withSequence(withSpring(1.08, { damping: 6 }), withTiming(1, { duration: 200 }))
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
     } catch (e) {
-      Alert.alert('Could not chip in', friendlyError(e))
+      if (!isSignCancelled(e)) Alert.alert('Could not chip in', friendlyError(e))
     } finally {
       setBusy(null)
     }

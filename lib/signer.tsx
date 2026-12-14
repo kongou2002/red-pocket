@@ -6,6 +6,8 @@ import * as SecureStore from 'expo-secure-store'
 import { Keypair, VersionedTransaction, Transaction } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import type { SignSummary } from '@/shared/approval'
+import { requestApproval } from './approval'
 import { addressOf } from './engine'
 
 const KEY = 'redpocket.local-wallet.v1'
@@ -72,8 +74,13 @@ export function useWallet() {
   const localAddr = useLocal()
   const kind: WalletKind | null = localAddr ? 'local' : mwa.account ? 'mwa' : null
   const address = localAddr || addressOf(mwa.account)
-  async function signTransactions<T extends VersionedTransaction | Transaction>(txs: T[]): Promise<T[]> {
+  /**
+   * `summary` is the human headline for the in-app wallet's approval screen (the fee payer and programs are decoded
+   * from the transactions themselves). MWA wallets show their own UI and ignore it.
+   */
+  async function signTransactions<T extends VersionedTransaction | Transaction>(txs: T[], summary?: SignSummary): Promise<T[]> {
     if (local) {
+      await requestApproval(txs, summary) // throws SignCancelled
       for (const tx of txs) {
         if (tx instanceof VersionedTransaction) tx.sign([local])
         else (tx as Transaction).partialSign(local)

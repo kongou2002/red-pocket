@@ -23,7 +23,11 @@ export function openStore(pkg: string) {
   Linking.openURL(`market://details?id=${pkg}`).catch(() => Linking.openURL(`https://play.google.com/store/apps/details?id=${pkg}`))
 }
 
+/** The person pressed Cancel (or back) on the in-app wallet's approval screen. */
+export const isSignCancelled = (e: unknown) => (e as { name?: unknown } | null)?.name === 'SignCancelled'
+
 export function friendlyError(e: unknown): string {
+  if (isSignCancelled(e)) return 'Cancelled'
   if (isNoWalletError(e)) return 'No wallet app found on this phone. Install Phantom or Solflare, then try again.'
   if (isUserDeclined(e)) return 'Cancelled in the wallet.'
   const msg = String((e as { message?: unknown } | null)?.message ?? e)

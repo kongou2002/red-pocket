@@ -13,6 +13,7 @@ import { finishPocket, myNoncesReady, preparePocket, useEngine } from '@/lib/eng
 import { fmtQty, lookOf } from '@/lib/holdings'
 import { useWallet } from '@/lib/signer'
 import { friendlyError } from '@/lib/wallet'
+import { pocketSummary } from '@/shared/approval'
 import { POCKET_MAX_PEOPLE, type Split } from '@/shared/pocket'
 
 const PRESETS = [10, 20, 50, 88]
@@ -45,7 +46,7 @@ export default function Lucky() {
     setBusy(true)
     try {
       const plan = await preparePocket({ usd: total, symbol, n: people, split })
-      const [signed] = await w.signTransactions([plan.tx])
+      const [signed] = await w.signTransactions([plan.tx], pocketSummary({ usd: total, symbol, qty, n: people, split, pocket: plan.pocket.id }))
       const id = await finishPocket(signed, plan)
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
       router.replace(`/host/${id}`)
