@@ -67,3 +67,16 @@ Times are in the finished video. Source times are the main take's clock (seconds
 
 - Chip-in, reclaim rent and "Get test money" screens (built, screenshots in [screenshots/wallet/](screenshots/wallet/)).
 - Show secret key (never filmed with a key on screen).
+
+## Final cut for the submission (2:19)
+
+`video/out/redpocket-final.mp4` (139.2 s) and `redpocket-x.mp4` (720p copy for X, which caps videos at 2:20 without Premium) are
+built by `python3 video/compose4b.py` (output `redpocket-v4b.mp4`, 144.5 s) and then played at 1.04× (video `setpts`, voice `atempo`).
+Changes from the 2:34 cut above:
+
+- **Mobile Wallet Adapter beat** before the evidence card, because the track asks to see the MWA flow: two solo shots from the v3
+  take (live API, devnet, the v3 wallets `AgPq…REUW` and `J74i…pTee`, labelled with those addresses): `@0xMia` authorizes Red Pocket in
+  the Fake Wallet (`norm3/onb-mia.mp4` 13–20.5 s, 1.4×), and `@0xJames` signs the offline $3 BONK gift in the Fake Wallet
+  (`norm3/james.mp4` 142.5–148.5 s, 1×).
+- Idle waits are cut harder to stay under 2:20: speed-ups now go up to 2.8× (screens waiting on the emulators). The Red Pocket Wallet
+  signing shots still play at 1× before the final 1.04×.

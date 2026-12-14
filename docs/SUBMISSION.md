@@ -4,7 +4,7 @@
 lucky pocket that friends open with a shake. Your wallet signs durable-nonce transactions. The gift travels phone to
 phone with the CoinGecko price that valued it, and the first phone online settles it on Solana.
 
-- **Video (2:18):** demo v4, `video/out/redpocket-final.mp4` (v4 at 1.12×, beat sheet: [demo-v4.md](demo-v4.md),
+- **Video (2:19):** demo v4 final cut with an MWA / Fake Wallet beat, `video/out/redpocket-final.mp4` (beat sheet: [demo-v4.md](demo-v4.md),
   evidence: [evidence/v4-run-2026-12-14.md](evidence/v4-run-2026-12-14.md)). A smaller copy for X is `video/out/redpocket-x.mp4`.
 - **APK:** [GitHub release](https://github.com/kongou2002/red-pocket/releases/latest), `artifacts/red-pocket.apk`, sha256 `f10577187355c47ce10442c6e99b7f1217407ad347aa6e00b2dbd14d48e69eeb`. It
   opens on Devnet.
