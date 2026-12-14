@@ -57,3 +57,4 @@ modules/*/android/.cxx/
 video/raw/
 video/out/
 video/norm/
+video/norm3/

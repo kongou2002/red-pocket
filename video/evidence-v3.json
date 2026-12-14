@@ -1,0 +1,16 @@
+{
+  "gift": [
+    "tx 27ACgUyNXhSaP9y7vR3AUbNW7npvuKMQoPPP2LVNZjNi7GEbkMr3zkfuWC8JWn7Nrs4EL1M5RVRsRW23SSM3ejuu",
+    "redpocket:v1 usd=3.00 rate=0.0000019",
+    "snap=984b2de3451ab5865eaa0a62e0055abd msg=Happy Lunar New Year!",
+    "usd = value at the tap \u00b7 snap = hash of the signed CoinGecko price snapshot"
+  ],
+  "pocket": [
+    "pocket HPRGWr5u5S6t9nbc6j4tGmZW8ByKHqN7fPnjTvHzSGoY",
+    "setup memo  n=3 split=lucky commit=a2a9adcbcd05341e1fa04e343873706c",
+    "payout 1/3  $3.08  entropy=5dccdc5d      payout 2/3  $3.26  entropy=a0c4e585",
+    "end memo    seed=814cb661d9e93df5ddb4b193b1918397",
+    "PASS  sha256(seed) matches the commit made before anyone joined",
+    "PASS  every payout equals the replayed draw (3077941, 3259637)"
+  ]
+}
