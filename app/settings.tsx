@@ -13,7 +13,7 @@ import { CLUSTERS, PASSPORT_PUBKEY, USDC_MAINNET_MINT } from '@/shared/tokens'
 const input = { borderRadius: 14, paddingHorizontal: 14, minHeight: 48, fontSize: 15, fontFamily: F.m, color: C.text, backgroundColor: C.surface2 }
 
 export default function SettingsScreen() {
-  const { account, connect, disconnect } = useWallet()
+  const { account, connect, disconnect, kind } = useWallet()
   const me = useEngine((s) => s.me)
   const settings = useEngine((s) => s.settings)
   const [name, setName] = useState(me.name)
@@ -36,9 +36,9 @@ export default function SettingsScreen() {
         <T small muted>Offline kits and balances are kept per network. Now on Solana {CLUSTERS[settings.cluster].label}.</T>
       </Card>
       <Card>
-        <H>Wallet (Mobile Wallet Adapter)</H>
+        <H>{kind === 'local' ? 'Wallet (in-app)' : 'Wallet (Mobile Wallet Adapter)'}</H>
         <T small muted>{account ? addressOf(account) : 'Not connected'}</T>
-        {account ? <Btn title="Disconnect" kind="secondary" onPress={() => disconnect()} /> : <Btn title="Connect wallet" onPress={() => connect()} />}
+        {kind === 'local' ? null : account ? <Btn title="Disconnect" kind="secondary" onPress={() => disconnect()} /> : <Btn title="Connect wallet" onPress={() => connect()} />}
       </Card>
       <Card>
         <H>This phone</H>
