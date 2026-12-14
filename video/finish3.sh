@@ -10,7 +10,7 @@ setopt nullglob; rm -f review/v3-*.jpg
 python3 - <<'PY'
 import subprocess
 from PIL import Image, ImageDraw
-times = [2, 10, 16, 24, 35, 45, 56, 68, 77, 87, 95, 103, 109, 116, 122, 127]
+times = [2, 7, 12, 18, 23, 28, 33, 39, 45, 50, 56, 64, 72, 85, 100, 109]
 tiles = []
 for i, t in enumerate(times):
     f = f'review/v3-{i:02d}.jpg'

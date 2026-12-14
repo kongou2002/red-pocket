@@ -45,13 +45,8 @@ SOLO = {'mia': ON}
 # solo=True: one phone (Mia's first-run take, norm3/onb-mia.mp4); otherwise the three-phone main take.
 SEGS = [
     ('card', dict(card='title', dur=4.6, say='Red Pocket. Lucky money you can give with no internet.')),
-    # 2. first run, one phone, live API faucet
-    ('video', dict(solo=True, win=[(14.5, 20.5, 2.5), (26, 31, 2.5)], lab=SOLO, cap='A fresh install: wallet, then a handle', say='On a fresh install, Mia connects a wallet and picks a handle.')),
-    ('video', dict(solo=True, win=[(41.5, 47.5, 1.2)], lab=SOLO, cap='Get test money from the live API', say='Then, Get test money. The live Red Pocket API sends devnet money.')),
-    ('video', dict(solo=True, win=[(91.5, 98, 1.4)], lab=SOLO, cap='One more signature readies offline envelopes', say='One more signature gets three envelopes ready for giving with no internet.')),
-    ('video', dict(solo=True, win=[(128.5, 132.5, 1.1)], lab=SOLO, cap='Funded: SOL, USDC, BONK, WIF', say='Mia is funded: SOL, USDC, BONK and WIF.')),
     # 3. coins
-    ('video', dict(solo=True, win=[(162, 170, 1.7)], lab=SOLO, cap='Coins, priced live by CoinGecko', say='The Coins tab shows live CoinGecko prices. Meme coins too.')),
+    ('video', dict(solo=True, win=[(162, 170, 1.7)], lab=SOLO, cap='Mia\'s wallet: devnet test coins, priced live by CoinGecko', say='This is Mia\'s wallet, with devnet test coins priced live by CoinGecko. Meme coins too.')),
     # 4. offline gift
     ('video', dict(win=[(22.2, 27, 1.0)], lab=OFFL, cap='James and Mia: Wi-Fi and data off. Leo stays online', say='Now James and Mia switch off Wi-Fi and data. Leo stays online.')),
     ('video', dict(win=[(68, 76.5, 1.9)], lab=OFFL, cap='$3 in BONK, priced by CoinGecko', say='James gives Mia three dollars in BONK, at the CoinGecko price.')),
