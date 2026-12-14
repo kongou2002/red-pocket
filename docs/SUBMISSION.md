@@ -4,9 +4,9 @@
 lucky pocket that friends open with a shake. Your wallet signs durable-nonce transactions. The gift travels phone to
 phone with the CoinGecko price that valued it, and the first phone online settles it on Solana.
 
-- **Video (2:12):** `video/out/redpocket-final.mp4` (beat sheet: [demo.md](demo.md)). A smaller copy for X is
-  `video/out/redpocket-x.mp4`.
-- **APK:** `artifacts/red-pocket.apk`, sha256 `f10577187355c47ce10442c6e99b7f1217407ad347aa6e00b2dbd14d48e69eeb`. It
+- **Video (2:18):** demo v4, `video/out/redpocket-final.mp4` (v4 at 1.12×, beat sheet: [demo-v4.md](demo-v4.md),
+  evidence: [evidence/v4-run-2026-12-14.md](evidence/v4-run-2026-12-14.md)). A smaller copy for X is `video/out/redpocket-x.mp4`.
+- **APK:** [GitHub release](https://github.com/kongou2002/red-pocket/releases/latest), `artifacts/red-pocket.apk`, sha256 `f10577187355c47ce10442c6e99b7f1217407ad347aa6e00b2dbd14d48e69eeb`. It
   opens on Devnet.
 - **Screens:** [screenshots/](screenshots/) has every screen. **Evidence:**
   [evidence/v2-devnet-run-2026-12-14.md](evidence/v2-devnet-run-2026-12-14.md).
@@ -41,8 +41,8 @@ durable-nonce transactions, and route-back receipts return to the giver.
 - **Invite links** (built after filming): a local API build plus emulators on devnet (`6oEzApMT…`). The host's phone
   paid a claim sent straight to the API from a fresh address and a link join from Chi's app. `verify-pocket` passed
   both checks. Go tests cover the per-device and per-IP limits, signed host requests and the landing page.
-  The hosted API needs this build deployed before public links work.
-- **Not tested:** chip-in on emulators, physical phones, any mainnet transaction.
+  This build is live on the hosted API; the v4 video opens a real invite link on it.
+- **Not tested:** physical phones, any mainnet transaction. Chip-in ran on emulators for screenshots only.
 
 - **In-app wallet** ("Start without a wallet"): signs only after a full-screen Red Pocket approval with a press-and-hold; the demo video v4 uses it
   throughout ([docs/demo-v4.md](demo-v4.md), [evidence](evidence/v4-run-2026-12-14.md), [screenshots](screenshots/wallet/)).

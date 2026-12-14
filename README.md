@@ -4,9 +4,9 @@
 
 Seeker Mobile Apps track · native Android (Expo / React Native, TypeScript) · Go backend · Solana (devnet tested, mainnet-ready code) · CoinGecko API
 
-- **APK:** `artifacts/red-pocket.apk`, the signed release for arm64-v8a. It opens on **Devnet**, and Mainnet is a switch in Settings. sha256 `f10577187355c47ce10442c6e99b7f1217407ad347aa6e00b2dbd14d48e69eeb`. It is attached to the GitHub release. The build script refuses dev flags and checks the bundle's build mark (`rp-build:release`).
-- **Video (2:12):** `video/out/redpocket-final.mp4`. The beat sheet is in [docs/demo.md](docs/demo.md).
-- **Evidence:** [docs/evidence/v2-devnet-run-2026-12-14.md](docs/evidence/v2-devnet-run-2026-12-14.md) has the devnet signatures and the `verify-pocket` output. Older runs are in [docs/evidence/](docs/evidence/).
+- **APK:** `artifacts/red-pocket.apk`, the signed release for arm64-v8a. It opens on **Devnet**, and Mainnet is a switch in Settings. sha256 `f10577187355c47ce10442c6e99b7f1217407ad347aa6e00b2dbd14d48e69eeb`. It is attached to the [GitHub release](https://github.com/kongou2002/red-pocket/releases/latest). The build script refuses dev flags and checks the bundle's build mark (`rp-build:release`).
+- **Video (2:18):** demo v4 (in-app Red Pocket Wallet, live API, three emulators), posted on X; the file is `video/out/redpocket-final.mp4` (v4 played at 1.12×). The beat sheet is in [docs/demo-v4.md](docs/demo-v4.md).
+- **Evidence:** [docs/evidence/v4-run-2026-12-14.md](docs/evidence/v4-run-2026-12-14.md) has the devnet signatures and the `verify-pocket` output of the filmed run. Older runs are in [docs/evidence/](docs/evidence/).
 - **Submission notes:** [docs/SUBMISSION.md](docs/SUBMISSION.md)
 
 ## Try it (4 steps, no developer tools)
